@@ -17,32 +17,45 @@ A fully functional infinite Mario game built with **Phaser.js** for browser-base
 
 ```
 infinite-mario/
-├── backend/                  # Python FastAPI backend
+├── backend/                  # Python FastAPI backend (uv)
+│   ├── pyproject.toml       # Dependencies & build config
+│   ├── uv.lock
 │   ├── src/
-│   │   ├── main.py         # API endpoints and WebSocket server
-│   │   └── chunk_generator.py
-│   ├── requirements.txt
-│   └── data/               # Generated chunk data (git-ignored)
-├── frontend/                # Phaser.js frontend
-│   ├── index.html          # Main game page
-│   ├── vite.config.ts      # Build configuration
-│   ├── tsconfig.json       # TypeScript configuration
-│   ├── package.json        # Dependencies
+│   │   ├── main.py          # API endpoints and WebSocket server
+│   │   ├── map_generator.py # Procedural chunk generation
+│   │   ├── mario_env.py     # Gymnasium RL environment
+│   │   ├── physics.py       # Mario physics simulation
+│   │   ├── tilemap.py       # Tile management
+│   │   ├── train.py         # PPO training script
+│   │   ├── websocket_handlers.py
+│   │   └── levels/          # Hand-crafted level data
+│   ├── tests/
+│   └── data/                # Training artifacts (git-ignored)
+├── frontend/                 # Phaser.js frontend (npm/vite)
+│   ├── package.json
+│   ├── vite.config.ts
+│   ├── tsconfig.json
 │   └── src/
-│       ├── main.ts         # Entry point (exports Application)
-│       └── Game.ts         # Game logic and rendering
-├── docs/                   # Documentation and diagrams
+│       ├── main.ts          # Entry point
+│       └── Game.ts          # Game logic and rendering
+├── r2dreamer/                # R2-Dreamer world-model RL (third-party)
+├── Makefile                  # Top-level task runner
 └── README.md
 ```
 
 ## 🚀 Quick Start
+
+### Prerequisites
+
+- [uv](https://docs.astral.sh/uv/) (Python package manager)
+- [Node.js](https://nodejs.org/) with npm
 
 ### 1. Install Dependencies
 
 **Backend:**
 ```bash
 cd backend
-pip install -r requirements.txt
+uv sync
 ```
 
 **Frontend:**
@@ -51,33 +64,28 @@ cd frontend
 npm install
 ```
 
-### 2. Start the Backend Server
+### 2. Run Everything (recommended)
 
-From `backend/` directory:
+The Makefile handles both services:
 ```bash
-python -m uvicorn src.main:app --reload --port 8000
+make run-game
 ```
 
-The server will be available at `http://localhost:8000` with WebSocket endpoint at `/ws/game`.
+Or start them individually:
 
-### 3. Build and Run the Frontend
-
-From `frontend/` directory, choose one of these options:
-
-**Development Mode:**
+**Backend** (FastAPI on `http://localhost:8000`):
 ```bash
+cd backend
+uv run python -m uvicorn src.main:app --reload --port 8000
+```
+
+**Frontend** (Vite dev server):
+```bash
+cd frontend
 npm run dev
-# Opens http://localhost:5122
 ```
 
-**Production Build:**
-```bash
-npm run build
-npm run preview
-# Serves static files from ./dist on http://localhost:4173
-```
-
-### 4. Access the Game
+### 3. Access the Game
 
 Open your browser to the frontend URL (default: `http://localhost:5122`) and you'll see:
 
@@ -85,6 +93,21 @@ Open your browser to the frontend URL (default: `http://localhost:5122`) and you
 - **Game controls** panel showing current mode and distance traveled
 - **Legend** explaining tile types and colors
 - **Toggle buttons** to switch between manual/auto mode and reset the game
+
+## Implementation Phases
+
+The project was built incrementally across 8 phases (see `cursor_plans/` for full specs):
+
+| Phase | Name | What it added |
+|-------|------|---------------|
+| 1 | **Score & Game State** | Authoritative score system, lives (3), countdown timer, 100-coin 1-UP, game-over flow |
+| 2 | **Movement & Physics** | Sprint, momentum/skid, crouch, fireball action — expanded action space from 6 to **26** discrete actions |
+| 3 | **States & Power-Ups** | Server-authoritative damage model (Fire→Super→Small→death), i-frames, Starman kill-on-contact, 1-UP Mushroom, max-2 fireball limit |
+| 4 | **Block Interactions** | Super/Fire Mario brick breaking, hidden blocks, brick-item variants (coin/1-UP inside bricks), bump animations |
+| 5 | **Enemy Behaviors** | Koopa Troopa with shell mechanics (idle/kick/moving), Piranha Plant (emerge/retreat AI), consecutive stomp combos, Bullet Bill improvements |
+| 6 | **World 1-1 Replica** | First 3 chunks faithfully recreate SMB World 1-1 with landmarks, enemies, and a flagpole — then seamless transition to procedural generation |
+| 7 | **E2E Training Verification** | Smoke tests for expanded action/obs spaces, reward sanity checks, R2-Dreamer + PPO compatibility, env throughput benchmarks, checkpoint migration |
+| 8 | **Enhanced RL Observations** | Observation vector expanded to **141 dims** (121 grid + 20 extra: velocity, form, nearest coin/enemy, gap, stagnation, sprint/crouch/skid/can_fire, timer, lives, previous action, fire cooldown) |
 
 ## 🎮 Controls
 
@@ -94,22 +117,18 @@ Open your browser to the frontend URL (default: `http://localhost:5122`) and you
 | `←` or `A` | Move Left |
 | `→` or `D` | Move Right |
 | `↑`, `Space`, or `W` | Jump |
+| `Shift` | Sprint |
+| `↓` or `S` | Crouch (Super/Fire only) |
+| `J` or `X` | Fireball (Fire Mario only) |
 
 ### Auto Mode (AI Control)
 In auto mode, Mario is controlled by receiving actions via WebSocket. The game sends state observations and receives action vectors in real-time.
 
 ## 🔧 Configuration
 
-### Chunk Generation Parameters
+### Map Generation Parameters
 
-Edit these constants in `backend/src/chunk_generator.py`:
-
-```python
-MIN_CHUNK_LENGTH = 40      # Minimum tiles per chunk
-MAX_CHUNK_LENGTH = 60      # Maximum tiles per chunk
-NUM_TYPES = 10             # Number of distinct tile types
-PROBABILITY_THRESHOLDS = ...  # Tile spawn probabilities
-```
+Edit these constants in `backend/src/map_generator.py`.
 
 ### Game Physics
 
@@ -217,31 +236,45 @@ The game uses a numeric tile encoding system:
 | 8 | Bill | #4B0082 | Purple Bullet Bills (enemies) |
 | 9 | Coin | Gold | Collectible items |
 
-## 🔬 Integration with RL Agents
+## 🔬 Training
 
-To integrate your reinforcement learning agent:
+### PPO (Stable-Baselines3)
 
-1. **Run the frontend** to start the game and WebSocket server
-2. **Implement an agent** that:
-   - Listens on `ws://localhost:8000/ws/game`
-   - Receives state observations from Mario's position and grid
-   - Processes observations through your neural network/algorithm
-   - Sends action vectors `[left, right, jump]` back to the server
+```bash
+make train            # 500k steps, 8 parallel envs
+make train-fast       # 100k steps, 4 parallel envs
+make train-long       # 2M steps, 16 parallel envs
+```
 
-See the **examples/** directory for sample agent implementations (coming soon).
+### R2-Dreamer (World Model)
+
+```bash
+make train-dreamer          # Auto-detects MPS/CUDA, resumes checkpoint
+make train-dreamer-long     # 50k steps
+make train-dreamer-scratch  # Train from scratch
+```
+
+### Custom RL Agent
+
+Connect to the WebSocket endpoint to control Mario in real-time:
+
+1. Run the game with `make run-game`
+2. Implement an agent that:
+   - Connects to `ws://localhost:8000/ws/game`
+   - Receives state observations (position, 11x11 grid)
+   - Sends action vectors `[left, right, jump]` back
 
 ## 🐛 Troubleshooting
 
 ### Backend won't start
-- Ensure Python 3.10+ is installed
-- Check that all requirements are installed: `pip install -r backend/requirements.txt`
+- Ensure Python 3.10+ and [uv](https://docs.astral.sh/uv/) are installed
+- Run `cd backend && uv sync` to install dependencies
 - Verify port 8000 isn't in use by another process
 
 ### Frontend shows blank page
 - Check browser console for errors
 - Verify WebSocket connection to backend is active
-- Ensure npm dependencies are installed: `npm install`
-- Build the project: `npm run build`
+- Run `cd frontend && npm install` to install dependencies
 
 ### Mario doesn't move or jump
 - Check that keyboard events are being captured (look in Game.ts for input handling)
@@ -255,12 +288,12 @@ See the **examples/** directory for sample agent implementations (coming soon).
 
 ## 🤝 Contributing
 
-This is a demonstration project. Suggestions for improvements:
-- Add audio effects and music
-- Implement more complex Mario sprites/animations
-- Add power-ups (Mushrooms, Fire Flowers)
-- Introduce multiple enemy types with AI behavior
-- Add scoring system with coin collection tracking
+Suggestions for improvements:
+- Audio effects and music
+- Sprite-based Mario animations (replacing programmatic graphics)
+- Additional enemy types and boss encounters
+- More level themes beyond World 1-1
+- Curriculum learning strategies for the RL agents
 
 ## Acknowledgements
 
