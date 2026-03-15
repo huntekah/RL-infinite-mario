@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Infinite Mario - RL Training</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Courier New', monospace;
+            background: linear-gradient(180deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: #000;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+        }
+
+        h1 {
+            color: #fff;
+            text-align: center;
+            margin-bottom: 20px;
+            font-size: 24px;
+            text-shadow: 2px 2px 4px rgba(255, 0, 0, 0.8);
+        }
+
+        #game-container {
+            position: relative;
+            border: 4px solid #333;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+
+        .stats-panel {
+            display: flex;
+            justify-content: space-between;
+            gap: 20px;
+            margin-top: 15px;
+        }
+
+        .stat-box {
+            background: #1a1a1a;
+            border-radius: 6px;
+            padding: 10px 15px;
+            flex: 1;
+        }
+
+        .stat-label {
+            color: #888;
+            font-size: 12px;
+            margin-bottom: 5px;
+        }
+
+        .stat-value {
+            color: #0f0;
+            font-size: 18px;
+            font-weight: bold;
+            text-shadow: 0 0 5px rgba(0, 255, 0, 0.5);
+        }
+
+        .controls-panel {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+            align-items: center;
+        }
+
+        .speed-btn {
+            flex: 0 0 auto;
+            padding: 6px 10px;
+            font-size: 12px;
+            min-width: 36px;
+            background: linear-gradient(135deg, #555, #444);
+        }
+
+        .speed-btn.active {
+            background: linear-gradient(135deg, #2196F3, #1976D2);
+            color: #fff;
+        }
+
+        button {
+            flex: 1;
+            padding: 12px 20px;
+            background: linear-gradient(135deg, #4CAF50, #45a049);
+            border: none;
+            border-radius: 6px;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(76, 175, 80, 0.4);
+        }
+
+        button.active {
+            background: linear-gradient(135deg, #FFD700, #FFA500);
+            color: #000;
+        }
+
+        .legend {
+            margin-top: 20px;
+            padding: 10px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 6px;
+        }
+
+        .legend h3 {
+            color: #fff;
+            margin-bottom: 10px;
+            font-size: 14px;
+        }
+
+        .legend-items {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 5px;
+            font-size: 12px;
+            color: #ccc;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 3px;
+        }
+
+        .training-panel {
+            background: #1a1a1a;
+            border-radius: 6px;
+            padding: 14px;
+            margin-top: 12px;
+        }
+
+        .training-panel h3 {
+            color: #ccc;
+            font-size: 13px;
+            margin-bottom: 10px;
+        }
+
+        .slider-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 8px;
+        }
+
+        .slider-row label {
+            color: #999;
+            font-size: 12px;
+            min-width: 55px;
+        }
+
+        .slider-row input[type="range"] {
+            flex: 1;
+            height: 6px;
+            -webkit-appearance: none;
+            appearance: none;
+            background: #333;
+            border-radius: 3px;
+            outline: none;
+        }
+
+        .slider-row input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #9C27B0;
+            cursor: pointer;
+        }
+
+        .slider-row .slider-val {
+            color: #E0E0E0;
+            font-size: 13px;
+            font-weight: bold;
+            min-width: 45px;
+            text-align: right;
+        }
+
+        .toggle-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-top: 8px;
+            color: #bbb;
+            font-size: 12px;
+        }
+
+        .toggle-row input {
+            transform: scale(1.1);
+        }
+
+        .demo-status {
+            margin-top: 10px;
+            padding: 8px;
+            background: #121212;
+            border: 1px solid #2c2c2c;
+            border-radius: 5px;
+            color: #9ee89e;
+            font-size: 12px;
+            line-height: 1.35;
+            white-space: pre-line;
+        }
+
+        .progress-container {
+            margin-top: 10px;
+            display: none;
+        }
+
+        .progress-bar-bg {
+            width: 100%;
+            height: 14px;
+            background: #333;
+            border-radius: 7px;
+            overflow: hidden;
+        }
+
+        .progress-bar-fill {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #4CAF50, #8BC34A);
+            border-radius: 7px;
+            transition: width 0.4s ease;
+        }
+
+        .progress-stats {
+            color: #aaa;
+            font-size: 11px;
+            margin-top: 6px;
+            text-align: center;
+        }
+
+        .map-status {
+            margin-top: 10px;
+            padding: 8px;
+            border-radius: 5px;
+            font-size: 12px;
+            border: 1px solid #2c2c2c;
+            background: #121212;
+            color: #9ee89e;
+        }
+
+        .map-status.error {
+            color: #ff9090;
+            border-color: #7a2f2f;
+            background: #1f1010;
+        }
+
+        .game-wrapper {
+            position: relative;
+        }
+
+        .game-over-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.85);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            border-radius: 4px;
+        }
+
+        .game-over-box {
+            text-align: center;
+            color: #fff;
+        }
+
+        .game-over-box h2 {
+            font-size: 48px;
+            color: #e53935;
+            margin-bottom: 20px;
+            text-shadow: 0 0 10px rgba(229, 57, 53, 0.8);
+        }
+
+        .game-over-box p {
+            font-size: 18px;
+            color: #aaa;
+        }
+
+        #timer-display.timer-low {
+            color: #ff5555;
+            animation: timer-pulse 0.5s ease-in-out infinite alternate;
+        }
+
+        @keyframes timer-pulse {
+            from { opacity: 1; }
+            to { opacity: 0.7; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Infinite Mario - RL Training Environment</h1>
+
+        <div class="game-wrapper">
+            <div id="game-container"></div>
+            <div id="game-over-overlay" class="game-over-overlay" style="display: none;">
+                <div class="game-over-box">
+                    <h2>GAME OVER</h2>
+                    <p>Press Enter to Restart</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="stats-panel">
+            <div class="stat-box">
+                <div class="stat-label">MARIO</div>
+                <div class="stat-value" id="score-display">000000</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-label">Coins</div>
+                <div class="stat-value" id="coins-display" style="color: #FFD700;">0</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-label">Lives</div>
+                <div class="stat-value" id="lives-display">3</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-label">TIME</div>
+                <div class="stat-value" id="timer-display">400</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-label">Mode</div>
+                <div class="stat-value" id="mode-display">MANUAL</div>
+                <div id="ai-model-display" style="font-size: 10px; color: #888; margin-top: 2px;"></div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-label">Distance</div>
+                <div class="stat-value" id="distance-display">0.0m</div>
+            </div>
+        </div>
+
+        <div class="controls-panel">
+            <button onclick="toggleAutoMode()" id="auto-btn">Enable Auto Mode</button>
+            <button onclick="resetGame()">Reset Game</button>
+            <span style="margin-left:12px; color:#aaa; font-size:12px;">Speed:</span>
+            <button onclick="setGameSpeed(1)"  id="speed-1"  class="speed-btn active">1x</button>
+            <button onclick="setGameSpeed(2)"  id="speed-2"  class="speed-btn">2x</button>
+            <button onclick="setGameSpeed(4)"  id="speed-4"  class="speed-btn">4x</button>
+            <button onclick="setGameSpeed(8)"  id="speed-8"  class="speed-btn">8x</button>
+        </div>
+        <div class="map-status" id="map-status">Map status: loading chunks...</div>
+
+        <div class="training-panel">
+            <h3>RL Training</h3>
+            <div class="slider-row">
+                <label>Marios</label>
+                <input type="range" id="slider-envs" min="1" max="64" value="16"
+                       oninput="document.getElementById('val-envs').textContent=this.value">
+                <span class="slider-val" id="val-envs">16</span>
+            </div>
+            <div class="slider-row">
+                <label>Steps</label>
+                <input type="range" id="slider-steps" min="100000" max="20000000" step="100000" value="2000000"
+                       oninput="document.getElementById('val-steps').textContent=(this.value/1000)+'k'">
+                <span class="slider-val" id="val-steps">2000k</span>
+            </div>
+            <div class="toggle-row">
+                <label for="use-demos-toggle">Use recorded demos</label>
+                <input type="checkbox" id="use-demos-toggle" checked>
+            </div>
+            <div class="toggle-row">
+                <label for="scratch-toggle">Start from scratch (ignore checkpoints)</label>
+                <input type="checkbox" id="scratch-toggle">
+            </div>
+            <div class="demo-status" id="demo-status">Demo frames: 0
+Demo runs: 0
+Action distribution: {}</div>
+            <div class="controls-panel" style="margin-top: 8px;">
+                <button onclick="startTraining()" id="train-btn" style="background: linear-gradient(135deg, #9C27B0, #7B1FA2);">
+                    Start Training
+                </button>
+                <button onclick="stopTraining()" id="stop-btn" style="background: linear-gradient(135deg, #f44336, #d32f2f); display:none;">
+                    Stop
+                </button>
+                <button onclick="reloadModel()" id="reload-btn" style="background: linear-gradient(135deg, #2196F3, #1976D2);">
+                    Load Model
+                </button>
+            </div>
+            <div class="progress-container" id="progress-container">
+                <div class="progress-bar-bg">
+                    <div class="progress-bar-fill" id="progress-fill"></div>
+                </div>
+                <div class="progress-stats" id="progress-stats"></div>
+            </div>
+        </div>
+
+        <div class="legend">
+            <h3>Controls:</h3>
+            <div class="legend-items">
+                <div class="legend-item">&larr; / A : Move Left</div>
+                <div class="legend-item">&rarr; / D : Move Right</div>
+                <div class="legend-item">&uarr; / W : Jump</div>
+                <div class="legend-item">Shift : Sprint</div>
+                <div class="legend-item">&darr; / S : Crouch (Super/Fire only)</div>
+                <div class="legend-item">J / X : Fireball (Fire Mario only)</div>
+                <div class="legend-item">Auto Mode: AI Controls Mario</div>
+            </div>
+        </div>
+
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+    <script type="module">
+        import { GameApplication } from '/src/main.ts';
+
+        let game = null;
+        let autoModeEnabled = false;
+
+        function createGame() {
+            const config = {
+                type: Phaser.AUTO,
+                width: 800,
+                height: 600,
+                parent: 'game-container',
+                physics: {
+                    default: 'arcade',
+                    arcade: {
+                        gravity: { y: 1200 },
+                        debug: false
+                    }
+                },
+                scene: GameApplication
+            };
+
+            game = new Phaser.Game(config);
+            window._game = game;
+            console.log('Game initialized');
+        }
+
+        window.toggleAutoMode = function() {
+            if (game) {
+                const scene = game.scene.scenes[0];
+                if (typeof scene.toggleAutoMode === 'function') {
+                    scene.toggleAutoMode();
+                    autoModeEnabled = !autoModeEnabled;
+
+                    const btn = document.getElementById('auto-btn');
+                    if (autoModeEnabled) {
+                        btn.textContent = 'Disable Auto Mode';
+                        btn.classList.add('active');
+                    } else {
+                        btn.textContent = 'Enable Auto Mode';
+                        btn.classList.remove('active');
+                    }
+                }
+            }
+        };
+
+        window.resetGame = function() {
+            if (game) {
+                const scene = game.scene.scenes[0];
+                if (typeof scene.resetScene === 'function') {
+                    scene.resetScene();
+                } else {
+                    location.reload();
+                }
+            }
+        };
+
+        window.setGameSpeed = function(multiplier) {
+            if (game) {
+                const scene = game.scene.scenes[0];
+                if (typeof scene.setSpeed === 'function') {
+                    scene.setSpeed(multiplier);
+                }
+            }
+            document.querySelectorAll('.speed-btn').forEach(b => b.classList.remove('active'));
+            const active = document.getElementById('speed-' + multiplier);
+            if (active) active.classList.add('active');
+        };
+
+        let _trainingPollId = null;
+        let _statsPollId = null;
+        let _statsFetchFailures = 0;
+        let _progressFetchFailures = 0;
+        const _maxFetchFailures = 5;
+
+        async function backendFetch(path, init) {
+            const direct = `http://${window.location.hostname}:8000${path}`;
+            const candidates = [path, direct];
+            let lastError = null;
+            for (const url of candidates) {
+                try {
+                    const res = await fetch(url, init);
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    return res;
+                } catch (err) {
+                    lastError = err;
+                }
+            }
+            throw lastError || new Error(`Failed to fetch ${path}`);
+        }
+
+        window.startTraining = async function() {
+            const btn = document.getElementById('train-btn');
+            const stopBtn = document.getElementById('stop-btn');
+            const stats = document.getElementById('progress-stats');
+            const nEnvs = parseInt(document.getElementById('slider-envs').value);
+            const totalSteps = parseInt(document.getElementById('slider-steps').value);
+            const useDemos = document.getElementById('use-demos-toggle').checked;
+            const startFromScratch = document.getElementById('scratch-toggle').checked;
+
+            try {
+                btn.textContent = 'Starting...';
+                const res = await backendFetch('/api/train', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        n_envs: nEnvs,
+                        total_timesteps: totalSteps,
+                        use_demos: useDemos,
+                        start_from_scratch: startFromScratch
+                    })
+                });
+                const data = await res.json();
+                if (data.status === 'started') {
+                    btn.style.display = 'none';
+                    stopBtn.style.display = '';
+                    document.getElementById('progress-container').style.display = 'block';
+                    document.getElementById('progress-fill').style.width = '0%';
+                    const mode = data.started_from_scratch ? 'from scratch' : 'resume';
+                    const demos = data.used_demos ? 'with demos' : 'without demos';
+                    stats.textContent = `Training ${data.n_envs} Marios (${mode}, ${demos})...`;
+                    startProgressPolling();
+                } else if (data.status === 'already_running') {
+                    stats.textContent = 'Training already running';
+                    btn.textContent = 'Start Training';
+                    startProgressPolling();
+                }
+            } catch(e) {
+                stats.textContent = 'Failed to start training';
+                btn.textContent = 'Start Training';
+            }
+        };
+
+        window.stopTraining = async function() {
+            try {
+                await backendFetch('/api/training/stop', {method: 'POST'});
+                onTrainingFinished('Training stopped.');
+            } catch(e) {}
+        };
+
+        function startProgressPolling() {
+            if (_trainingPollId) clearInterval(_trainingPollId);
+            _trainingPollId = setInterval(pollProgress, 2000);
+            pollProgress();
+        }
+
+        async function pollProgress() {
+            try {
+                const res = await backendFetch('/api/training/progress');
+                const d = await res.json();
+                if (d.status === 'no_data') return;
+                _progressFetchFailures = 0;
+
+                const fill = document.getElementById('progress-fill');
+                const stats = document.getElementById('progress-stats');
+                const pct = d.pct_complete || 0;
+                fill.style.width = pct + '%';
+
+                const stepsK = Math.round(d.steps / 1000);
+                const totalK = Math.round(d.total_steps / 1000);
+                const modeLabel = d.started_from_scratch ? 'scratch' : 'resume';
+                stats.textContent =
+                    `Step ${stepsK}k / ${totalK}k (${pct}%)` +
+                    ` | ${d.fps} fps` +
+                    ` | ${modeLabel}` +
+                    ` | avg ${d.avg_coins} coins` +
+                    ` | best ${d.max_distance}m` +
+                    ` | ${d.episodes} episodes`;
+
+                if (d.finished || !d.training_running) {
+                    onTrainingFinished('Training complete! Click "Load Model" to use it.');
+                }
+            } catch(e) {
+                _progressFetchFailures += 1;
+                if (_progressFetchFailures >= _maxFetchFailures) {
+                    onTrainingFinished('Backend unreachable. Start backend API server to continue polling.');
+                }
+            }
+        }
+
+        function onTrainingFinished(msg) {
+            if (_trainingPollId) { clearInterval(_trainingPollId); _trainingPollId = null; }
+            const btn = document.getElementById('train-btn');
+            const stopBtn = document.getElementById('stop-btn');
+            const stats = document.getElementById('progress-stats');
+            btn.style.display = '';
+            btn.textContent = 'Start Training';
+            stopBtn.style.display = 'none';
+            document.getElementById('progress-fill').style.width = '100%';
+            stats.textContent = msg;
+        }
+
+        window.reloadModel = async function() {
+            const stats = document.getElementById('progress-stats');
+            const container = document.getElementById('progress-container');
+            container.style.display = 'block';
+            try {
+                const res = await backendFetch('/api/model/reload', {method: 'POST'});
+                const data = await res.json();
+                if (data.status === 'loaded') {
+                    stats.textContent = `${data.model || 'Model'} loaded! Enable Auto Mode to watch the AI play.`;
+                    const aiEl = document.getElementById('ai-model-display');
+                    if (aiEl) aiEl.textContent = `model: ${data.model || 'unknown'}`;
+                } else {
+                    stats.textContent = 'No trained model found. Train first.';
+                }
+            } catch(e) {
+                stats.textContent = 'Failed to reload model';
+            }
+        };
+
+        async function refreshDemoStats() {
+            try {
+                const res = await backendFetch('/api/stats');
+                const d = await res.json();
+                const demoStatus = document.getElementById('demo-status');
+                if (!demoStatus) return;
+                _statsFetchFailures = 0;
+
+                const actionDist = JSON.stringify(d.demo_action_distribution || {});
+                const lastStart = d.last_train_from_scratch ? 'scratch' : 'resume';
+                demoStatus.textContent =
+                    `Demo frames: ${d.demo_samples ?? 0}\n` +
+                    `Demo runs: ${d.demo_runs ?? 0}\n` +
+                    `Action distribution: ${actionDist}\n` +
+                    `Last train mode: ${lastStart}`;
+            } catch (e) {
+                _statsFetchFailures += 1;
+                const demoStatus = document.getElementById('demo-status');
+                if (!demoStatus) return;
+                demoStatus.textContent =
+                    'Demo stats unavailable (backend API offline).\n' +
+                    'Run: uv run python -m src.main';
+                if (_statsFetchFailures >= _maxFetchFailures && _statsPollId) {
+                    clearInterval(_statsPollId);
+                    _statsPollId = null;
+                }
+            }
+        }
+
+        window.addEventListener('load', () => {
+            createGame();
+            refreshDemoStats();
+            if (_statsPollId) clearInterval(_statsPollId);
+            _statsPollId = setInterval(refreshDemoStats, 1500);
+        });
+    </script>
+</body>
+</html>

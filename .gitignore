@@ -1,0 +1,28 @@
+# OS
+.DS_Store
+
+# IDE / Editor
+.cursor/
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Node
+node_modules/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# Training artifacts (checkpoints, logs, metrics)
+backend/data/
+
+# Cursor plans (local scratch)
+cursor_plans/

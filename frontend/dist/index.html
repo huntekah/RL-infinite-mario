@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Infinite Mario - RL Training</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Courier New', monospace;
+            background: linear-gradient(180deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: #000;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+        }
+
+        h1 {
+            color: #fff;
+            text-align: center;
+            margin-bottom: 20px;
+            font-size: 24px;
+            text-shadow: 2px 2px 4px rgba(255, 0, 0, 0.8);
+        }
+
+        #game-container {
+            position: relative;
+            border: 4px solid #333;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+
+        .stats-panel {
+            display: flex;
+            justify-content: space-between;
+            gap: 20px;
+            margin-top: 15px;
+        }
+
+        .stat-box {
+            background: #1a1a1a;
+            border-radius: 6px;
+            padding: 10px 15px;
+            flex: 1;
+        }
+
+        .stat-label {
+            color: #888;
+            font-size: 12px;
+            margin-bottom: 5px;
+        }
+
+        .stat-value {
+            color: #0f0;
+            font-size: 18px;
+            font-weight: bold;
+            text-shadow: 0 0 5px rgba(0, 255, 0, 0.5);
+        }
+
+        .controls-panel {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+        }
+
+        button {
+            flex: 1;
+            padding: 12px 20px;
+            background: linear-gradient(135deg, #4CAF50, #45a049);
+            border: none;
+            border-radius: 6px;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(76, 175, 80, 0.4);
+        }
+
+        button.active {
+            background: linear-gradient(135deg, #FFD700, #FFA500);
+            color: #000;
+        }
+
+        .legend {
+            margin-top: 20px;
+            padding: 10px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 6px;
+        }
+
+        .legend h3 {
+            color: #fff;
+            margin-bottom: 10px;
+            font-size: 14px;
+        }
+
+        .legend-items {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 5px;
+            font-size: 12px;
+            color: #ccc;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 3px;
+        }
+
+        .training-panel {
+            background: #1a1a1a;
+            border-radius: 6px;
+            padding: 14px;
+            margin-top: 12px;
+        }
+
+        .training-panel h3 {
+            color: #ccc;
+            font-size: 13px;
+            margin-bottom: 10px;
+        }
+
+        .slider-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 8px;
+        }
+
+        .slider-row label {
+            color: #999;
+            font-size: 12px;
+            min-width: 55px;
+        }
+
+        .slider-row input[type="range"] {
+            flex: 1;
+            height: 6px;
+            -webkit-appearance: none;
+            appearance: none;
+            background: #333;
+            border-radius: 3px;
+            outline: none;
+        }
+
+        .slider-row input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #9C27B0;
+            cursor: pointer;
+        }
+
+        .slider-row .slider-val {
+            color: #E0E0E0;
+            font-size: 13px;
+            font-weight: bold;
+            min-width: 45px;
+            text-align: right;
+        }
+
+        .toggle-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-top: 8px;
+            color: #bbb;
+            font-size: 12px;
+        }
+
+        .toggle-row input {
+            transform: scale(1.1);
+        }
+
+        .demo-status {
+            margin-top: 10px;
+            padding: 8px;
+            background: #121212;
+            border: 1px solid #2c2c2c;
+            border-radius: 5px;
+            color: #9ee89e;
+            font-size: 12px;
+            line-height: 1.35;
+            white-space: pre-line;
+        }
+
+        .progress-container {
+            margin-top: 10px;
+            display: none;
+        }
+
+        .progress-bar-bg {
+            width: 100%;
+            height: 14px;
+            background: #333;
+            border-radius: 7px;
+            overflow: hidden;
+        }
+
+        .progress-bar-fill {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #4CAF50, #8BC34A);
+            border-radius: 7px;
+            transition: width 0.4s ease;
+        }
+
+        .progress-stats {
+            color: #aaa;
+            font-size: 11px;
+            margin-top: 6px;
+            text-align: center;
+        }
+
+        .map-status {
+            margin-top: 10px;
+            padding: 8px;
+            border-radius: 5px;
+            font-size: 12px;
+            border: 1px solid #2c2c2c;
+            background: #121212;
+            color: #9ee89e;
+        }
+
+        .map-status.error {
+            color: #ff9090;
+            border-color: #7a2f2f;
+            background: #1f1010;
+        }
+    </style>
+  <script type="module" crossorigin src="/static/index.js"></script>
+</head>
+<body>
+    <div class="container">
+        <h1>Infinite Mario - RL Training Environment</h1>
+
+        <div id="game-container"></div>
+
+        <div class="stats-panel">
+            <div class="stat-box">
+                <div class="stat-label">Mode</div>
+                <div class="stat-value" id="mode-display">MANUAL</div>
+                <div id="ai-model-display" style="font-size: 10px; color: #888; margin-top: 2px;"></div>
+            </div>
+
+            <div class="stat-box">
+                <div class="stat-label">Score</div>
+                <div class="stat-value" id="score-display">0</div>
+            </div>
+
+            <div class="stat-box">
+                <div class="stat-label">Coins</div>
+                <div class="stat-value" id="coins-display" style="color: #FFD700;">0</div>
+            </div>
+
+            <div class="stat-box">
+                <div class="stat-label">Distance</div>
+                <div class="stat-value" id="distance-display">0.0m</div>
+            </div>
+        </div>
+
+        <div class="controls-panel">
+            <button onclick="toggleAutoMode()" id="auto-btn">Enable Auto Mode</button>
+            <button onclick="resetGame()">Reset Game</button>
+        </div>
+        <div class="map-status" id="map-status">Map status: loading chunks...</div>
+
+        <div class="training-panel">
+            <h3>RL Training</h3>
+            <div class="slider-row">
+                <label>Marios</label>
+                <input type="range" id="slider-envs" min="1" max="64" value="16"
+                       oninput="document.getElementById('val-envs').textContent=this.value">
+                <span class="slider-val" id="val-envs">16</span>
+            </div>
+            <div class="slider-row">
+                <label>Steps</label>
+                <input type="range" id="slider-steps" min="100000" max="20000000" step="100000" value="2000000"
+                       oninput="document.getElementById('val-steps').textContent=(this.value/1000)+'k'">
+                <span class="slider-val" id="val-steps">2000k</span>
+            </div>
+            <div class="toggle-row">
+                <label for="use-demos-toggle">Use recorded demos</label>
+                <input type="checkbox" id="use-demos-toggle" checked>
+            </div>
+            <div class="toggle-row">
+                <label for="scratch-toggle">Start from scratch (ignore checkpoints)</label>
+                <input type="checkbox" id="scratch-toggle">
+            </div>
+            <div class="demo-status" id="demo-status">Demo frames: 0
+Demo runs: 0
+Action distribution: {}</div>
+            <div class="controls-panel" style="margin-top: 8px;">
+                <button onclick="startTraining()" id="train-btn" style="background: linear-gradient(135deg, #9C27B0, #7B1FA2);">
+                    Start Training
+                </button>
+                <button onclick="stopTraining()" id="stop-btn" style="background: linear-gradient(135deg, #f44336, #d32f2f); display:none;">
+                    Stop
+                </button>
+                <button onclick="reloadModel()" id="reload-btn" style="background: linear-gradient(135deg, #2196F3, #1976D2);">
+                    Load Model
+                </button>
+            </div>
+            <div class="progress-container" id="progress-container">
+                <div class="progress-bar-bg">
+                    <div class="progress-bar-fill" id="progress-fill"></div>
+                </div>
+                <div class="progress-stats" id="progress-stats"></div>
+            </div>
+        </div>
+
+        <div class="legend">
+            <h3>Controls:</h3>
+            <div class="legend-items">
+                <div class="legend-item">&larr; / A : Move Left</div>
+                <div class="legend-item">&rarr; / D : Move Right</div>
+                <div class="legend-item">&uarr; / W : Jump</div>
+                <div class="legend-item">Auto Mode: AI Controls Mario</div>
+            </div>
+        </div>
+
+    </div>
+
+</body>
+</html>

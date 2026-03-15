@@ -1,0 +1,573 @@
+=== RUFF CHECK ===
+[1m[91mF401 [0m[[1m[96m*[0m] [1m`dataclasses.field` imported but unused[0m
+  [1m[94m-->[0m src/physics.py:9:36
+   [1m[94m|[0m
+[1m[94m 8 |[0m import math
+[1m[94m 9 |[0m from dataclasses import dataclass, field
+   [1m[94m|[0m                                    [1m[91m^^^^^[0m
+[1m[94m10 |[0m from typing import Callable, Tuple
+   [1m[94m|[0m
+[1m[96mhelp[0m: [1mRemove unused import: `dataclasses.field`[0m
+
+[1m[91mF541 [0m[[1m[96m*[0m] [1mf-string without any placeholders[0m
+   [1m[94m-->[0m src/tune.py:168:11
+    [1m[94m|[0m
+[1m[94m166 |[0m           f"{args.n_trials} trials, {args.timesteps} steps/trial, "
+[1m[94m167 |[0m           f"{args.n_envs} envs")
+[1m[94m168 |[0m     print(f"Tuning 16 parameters (6 reward + 2 episode + 7 PPO + batch_size derived)")
+    [1m[94m|[0m           [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+[1m[94m169 |[0m
+[1m[94m170 |[0m     study.optimize(
+    [1m[94m|[0m
+[1m[96mhelp[0m: [1mRemove extraneous `f` prefix[0m
+
+[1m[91mF401 [0m[[1m[96m*[0m] [1m`.physics.GRAVITY` imported but unused[0m
+  [1m[94m-->[0m src/websocket_handlers.py:10:28
+   [1m[94m|[0m
+[1m[94m 9 |[0m from .physics import (
+[1m[94m10 |[0m     TILE_SIZE, MAP_HEIGHT, GRAVITY, GOOMBA_SPEED, DT,
+   [1m[94m|[0m                            [1m[91m^^^^^^^[0m
+[1m[94m11 |[0m     PhysicsState, step_physics, ACTIONS as PHYSICS_ACTIONS,
+[1m[94m12 |[0m )
+   [1m[94m|[0m
+[1m[96mhelp[0m: [1mRemove unused import[0m
+
+[1m[91mF401 [0m[[1m[96m*[0m] [1m`.physics.GOOMBA_SPEED` imported but unused[0m
+  [1m[94m-->[0m src/websocket_handlers.py:10:37
+   [1m[94m|[0m
+[1m[94m 9 |[0m from .physics import (
+[1m[94m10 |[0m     TILE_SIZE, MAP_HEIGHT, GRAVITY, GOOMBA_SPEED, DT,
+   [1m[94m|[0m                                     [1m[91m^^^^^^^^^^^^[0m
+[1m[94m11 |[0m     PhysicsState, step_physics, ACTIONS as PHYSICS_ACTIONS,
+[1m[94m12 |[0m )
+   [1m[94m|[0m
+[1m[96mhelp[0m: [1mRemove unused import[0m
+
+[1m[91mF401 [0m[[1m[96m*[0m] [1m`.physics.DT` imported but unused[0m
+  [1m[94m-->[0m src/websocket_handlers.py:10:51
+   [1m[94m|[0m
+[1m[94m 9 |[0m from .physics import (
+[1m[94m10 |[0m     TILE_SIZE, MAP_HEIGHT, GRAVITY, GOOMBA_SPEED, DT,
+   [1m[94m|[0m                                                   [1m[91m^^[0m
+[1m[94m11 |[0m     PhysicsState, step_physics, ACTIONS as PHYSICS_ACTIONS,
+[1m[94m12 |[0m )
+   [1m[94m|[0m
+[1m[96mhelp[0m: [1mRemove unused import[0m
+
+[1m[91mF401 [0m[[1m[96m*[0m] [1m`.physics.ACTIONS` imported but unused[0m
+  [1m[94m-->[0m src/websocket_handlers.py:11:44
+   [1m[94m|[0m
+[1m[94m 9 |[0m from .physics import (
+[1m[94m10 |[0m     TILE_SIZE, MAP_HEIGHT, GRAVITY, GOOMBA_SPEED, DT,
+[1m[94m11 |[0m     PhysicsState, step_physics, ACTIONS as PHYSICS_ACTIONS,
+   [1m[94m|[0m                                            [1m[91m^^^^^^^^^^^^^^^[0m
+[1m[94m12 |[0m )
+[1m[94m13 |[0m from .tilemap import (
+   [1m[94m|[0m
+[1m[96mhelp[0m: [1mRemove unused import[0m
+
+[1m[91mF401 [0m[[1m[96m*[0m] [1m`.tilemap.TILE_GOOMBA` imported but unused[0m
+  [1m[94m-->[0m src/websocket_handlers.py:17:5
+   [1m[94m|[0m
+[1m[94m15 |[0m     TILE_QUESTION_USED, TILE_QUESTION_MULTI, TILE_QUESTION_POWER,
+[1m[94m16 |[0m     TILE_PIPE_LEFT, TILE_PIPE_MIDDLE, TILE_PIPE_RIGHT,
+[1m[94m17 |[0m     TILE_GOOMBA, TILE_BULLET_BILL, TILES_PER_CHUNK,
+   [1m[94m|[0m     [1m[91m^^^^^^^^^^^[0m
+[1m[94m18 |[0m )
+[1m[94m19 |[0m from .map_generator import MapGenerator, ChunkData
+   [1m[94m|[0m
+[1m[96mhelp[0m: [1mRemove unused import[0m
+
+[1m[91mF401 [0m[[1m[96m*[0m] [1m`.tilemap.TILE_BULLET_BILL` imported but unused[0m
+  [1m[94m-->[0m src/websocket_handlers.py:17:18
+   [1m[94m|[0m
+[1m[94m15 |[0m     TILE_QUESTION_USED, TILE_QUESTION_MULTI, TILE_QUESTION_POWER,
+[1m[94m16 |[0m     TILE_PIPE_LEFT, TILE_PIPE_MIDDLE, TILE_PIPE_RIGHT,
+[1m[94m17 |[0m     TILE_GOOMBA, TILE_BULLET_BILL, TILES_PER_CHUNK,
+   [1m[94m|[0m                  [1m[91m^^^^^^^^^^^^^^^^[0m
+[1m[94m18 |[0m )
+[1m[94m19 |[0m from .map_generator import MapGenerator, ChunkData
+   [1m[94m|[0m
+[1m[96mhelp[0m: [1mRemove unused import[0m
+
+Found 8 errors.
+[[36m*[0m] 8 fixable with the `--fix` option.
+
+=== BANDIT SECURITY ===
+[main]	INFO	profile include tests: None
+[main]	INFO	profile exclude tests: None
+[main]	INFO	cli include tests: None
+[main]	INFO	cli exclude tests: None
+[main]	INFO	running on Python 3.10.19
+Run started:2026-03-07 12:13:12.905192+00:00
+
+Test results:
+>> Issue: [B404:blacklist] Consider possible security implications associated with the subprocess module.
+   Severity: Low   Confidence: High
+   CWE: CWE-78 (https://cwe.mitre.org/data/definitions/78.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_imports.html#b404-import-subprocess
+   Location: src/main.py:5:0
+4	import os
+5	import subprocess
+6	import sys
+
+--------------------------------------------------
+>> Issue: [B603:subprocess_without_shell_equals_true] subprocess call - check for execution of untrusted input.
+   Severity: Low   Confidence: High
+   CWE: CWE-78 (https://cwe.mitre.org/data/definitions/78.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html
+   Location: src/main.py:472:24
+471	
+472	    _training_process = subprocess.Popen(
+473	        cmd, cwd=str(Path(__file__).parent.parent),
+474	        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+475	    )
+476	    return {
+
+--------------------------------------------------
+>> Issue: [B104:hardcoded_bind_all_interfaces] Possible binding to all interfaces.
+   Severity: Medium   Confidence: Medium
+   CWE: CWE-605 (https://cwe.mitre.org/data/definitions/605.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b104_hardcoded_bind_all_interfaces.html
+   Location: src/main.py:560:26
+559	if __name__ == "__main__":
+560	    uvicorn.run(app, host="0.0.0.0", port=8000)
+
+--------------------------------------------------
+>> Issue: [B311:blacklist] Standard pseudo-random generators are not suitable for security/cryptographic purposes.
+   Severity: Low   Confidence: High
+   CWE: CWE-330 (https://cwe.mitre.org/data/definitions/330.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_calls.html#b311-random
+   Location: src/map_generator.py:51:14
+50	        """Generate a single chunk of the level."""
+51	        rng = random.Random(self._chunk_seed(chunk_id))
+52	        # Create empty grid
+
+--------------------------------------------------
+
+Code scanned:
+	Total lines of code: 2058
+	Total lines skipped (#nosec): 0
+	Total potential issues skipped due to specifically being disabled (e.g., #nosec BXXX): 0
+
+Run metrics:
+	Total issues (by severity):
+		Undefined: 0
+		Low: 3
+		Medium: 1
+		High: 0
+	Total issues (by confidence):
+		Undefined: 0
+		Low: 0
+		Medium: 1
+		High: 3
+Files skipped (0):
+
+=== MYPY TYPE CHECK ===
+src/websocket_handlers.py:123: note: By default the bodies of untyped functions are not checked, consider using --check-untyped-defs  [annotation-unchecked]
+src/websocket_handlers.py:124: note: By default the bodies of untyped functions are not checked, consider using --check-untyped-defs  [annotation-unchecked]
+src/mario_env.py:369: note: By default the bodies of untyped functions are not checked, consider using --check-untyped-defs  [annotation-unchecked]
+src/tune.py:17: error: Cannot find implementation or library stub for module named "optuna"  [import-not-found]
+src/tune.py:17: note: See https://mypy.readthedocs.io/en/stable/running_mypy.html#missing-imports
+src/tune.py:108: error: Incompatible types in assignment (expression has type "DummyVecEnv", variable has type "SubprocVecEnv")  [assignment]
+src/train.py:191: note: By default the bodies of untyped functions are not checked, consider using --check-untyped-defs  [annotation-unchecked]
+Found 2 errors in 1 file (checked 10 source files)
+
+=== RADON COMPLEXITY ===
+src/tilemap.py
+    F 103:0 get_tile_color - A
+    C 68:0 TileConfig - A
+src/mario_env.py
+    M 141:4 MarioEnv.step - E
+    M 391:4 MarioEnv._update_powerups - C
+    M 449:4 MarioEnv._get_obs - B
+    M 344:4 MarioEnv._nearest_enemy_delta - B
+    M 420:4 MarioEnv._on_block_hit - B
+    C 62:0 MarioEnv - B
+    M 266:4 MarioEnv._get_chunk - B
+    M 280:4 MarioEnv._get_tile - B
+    M 305:4 MarioEnv._spawn_entities_from_chunk - B
+    M 326:4 MarioEnv._nearest_feature_delta - B
+    M 367:4 MarioEnv._update_goombas - B
+    M 441:4 MarioEnv._apply_powerup - A
+    M 104:4 MarioEnv.reset - A
+    M 296:4 MarioEnv._get_ground_at_col - A
+    M 69:4 MarioEnv.__init__ - A
+    M 137:4 MarioEnv.set_difficulty - A
+    M 293:4 MarioEnv._set_tile - A
+    M 302:4 MarioEnv._is_solid - A
+    M 360:4 MarioEnv._gap_ahead_signal - A
+src/physics.py
+    F 66:0 step_physics - C
+    F 123:0 resolve_collisions - C
+    F 170:0 resolve_entity - C
+    F 45:0 half_height - A
+    F 41:0 half_width - A
+    C 54:0 PhysicsState - A
+src/utils.py
+    M 11:4 RewardCalculator.calculate_reward - A
+    C 50:0 InputValidator - A
+    C 5:0 RewardCalculator - A
+    M 63:4 InputValidator.validate_action - A
+    F 97:0 create_observation_matrix - A
+    F 37:0 extract_observation_chunk - A
+    F 87:0 flatten_observation - A
+    M 8:4 RewardCalculator.__init__ - A
+src/tune.py
+    F 142:0 main - A
+    M 43:4 _MetricCollector._on_step - A
+    F 97:0 objective - A
+    C 34:0 _MetricCollector - A
+    M 56:4 _MetricCollector._avg_distance - A
+    F 26:0 make_env - A
+    F 62:0 _suggest_reward_config - A
+    F 83:0 _suggest_ppo_params - A
+    M 37:4 _MetricCollector.__init__ - A
+src/train.py
+    F 174:0 main - C
+    F 124:0 pretrain_from_demos - B
+    M 69:4 TrainingLogCallback._write_progress - B
+    C 40:0 TrainingLogCallback - A
+    M 55:4 TrainingLogCallback._on_step - A
+    C 101:0 CurriculumCallback - A
+    M 108:4 CurriculumCallback._on_step - A
+    F 26:0 make_env - A
+    F 117:0 linear_schedule - A
+    M 43:4 TrainingLogCallback.__init__ - A
+    M 51:4 TrainingLogCallback._on_training_start - A
+    M 66:4 TrainingLogCallback._on_training_end - A
+    M 104:4 CurriculumCallback.__init__ - A
+src/websocket_handlers.py
+    C 184:0 RewardCalculator - C
+    M 195:4 RewardCalculator.calculate_reward - C
+    M 95:4 PhysicsSession._get_chunk - B
+    M 105:4 PhysicsSession._get_tile - B
+    C 250:0 InputHandler - A
+    M 262:4 InputHandler.validate_action - A
+    C 44:0 PhysicsSession - A
+    M 87:4 PhysicsSession._place_on_ground - A
+    M 127:4 WebSocketManager.create_session - A
+    M 77:4 PhysicsSession.reset - A
+    C 119:0 WebSocketManager - A
+    C 155:0 MarioAIHandler - A
+    C 29:0 GameSession - A
+    M 51:4 PhysicsSession.__init__ - A
+    M 60:4 PhysicsSession.step - A
+    M 65:4 PhysicsSession.snapshot - A
+    M 115:4 PhysicsSession._is_solid - A
+    M 122:4 WebSocketManager.__init__ - A
+    M 136:4 WebSocketManager.get_session - A
+    M 141:4 WebSocketManager.get_session_no_lock - A
+    M 145:4 WebSocketManager.get_physics - A
+    M 148:4 WebSocketManager.remove_session - A
+    M 158:4 MarioAIHandler.__init__ - A
+    M 162:4 MarioAIHandler.handle_auto_mode - A
+src/map_generator.py
+    M 173:4 MapGenerator._add_coins - C
+    M 128:4 MapGenerator._add_pipes - B
+    M 99:4 MapGenerator._add_blocks - B
+    M 247:4 RLMapGenerator.generate_solvability_check - B
+    C 40:0 MapGenerator - B
+    M 49:4 MapGenerator.generate_chunk - A
+    C 213:0 RLMapGenerator - A
+    M 219:4 RLMapGenerator.get_observation_grid - A
+    M 262:4 RLMapGenerator._get_ground_row_in_chunk - A
+    M 155:4 MapGenerator._add_enemies - A
+    C 17:0 ChunkData - A
+    M 23:4 ChunkData.width - A
+    M 80:4 MapGenerator._chunk_seed - A
+    M 27:4 ChunkData.height - A
+    M 30:4 ChunkData.to_dict - A
+    M 43:4 MapGenerator.__init__ - A
+    M 86:4 MapGenerator._get_ground_row - A
+    M 216:4 RLMapGenerator.__init__ - A
+src/main.py
+    F 128:0 build_obs - E
+    F 255:0 game_websocket - D
+    F 438:0 start_training - C
+    F 406:0 normalize_chunk_payload - B
+    F 91:0 get_ppo_model - B
+    F 235:0 get_next_chunk - A
+    F 399:0 get_demo_action_distribution - A
+    F 498:0 training_progress - A
+    F 488:0 training_status - A
+    F 513:0 stop_training - A
+    F 114:0 normalize_obs_for_policy - A
+    F 122:0 get_map_generator_for_seed - A
+    F 213:0 health_check - A
+    F 225:0 get_chunk - A
+    F 523:0 reload_model - A
+    F 532:0 save_demos - A
+    F 546:0 get_stats - A
+    F 208:0 root - A
+    C 55:0 StateInput - A
+    C 74:0 ActionResponse - A
+    C 392:0 TrainRequest - A
+
+120 blocks (classes, functions, methods) analyzed.
+Average complexity: A (4.533333333333333)
+
+=== VULTURE DEAD CODE ===
+src/main.py:32: unused variable 'rl_generator' (60% confidence)
+src/main.py:61: unused variable 'score' (60% confidence)
+src/main.py:105: unused attribute 'training' (60% confidence)
+src/main.py:106: unused attribute 'norm_reward' (60% confidence)
+src/main.py:207: unused function 'root' (60% confidence)
+src/main.py:212: unused function 'health_check' (60% confidence)
+src/main.py:224: unused function 'get_chunk' (60% confidence)
+src/main.py:234: unused function 'get_next_chunk' (60% confidence)
+src/main.py:254: unused function 'game_websocket' (60% confidence)
+src/main.py:301: unused attribute 'last_reward' (60% confidence)
+src/main.py:437: unused function 'start_training' (60% confidence)
+src/main.py:487: unused function 'training_status' (60% confidence)
+src/main.py:497: unused function 'training_progress' (60% confidence)
+src/main.py:512: unused function 'stop_training' (60% confidence)
+src/main.py:522: unused function 'reload_model' (60% confidence)
+src/main.py:531: unused function 'save_demos' (60% confidence)
+src/main.py:545: unused function 'get_stats' (60% confidence)
+src/map_generator.py:46: unused attribute 'tile_width' (60% confidence)
+src/mario_env.py:65: unused variable 'metadata' (60% confidence)
+src/mario_env.py:75: unused attribute 'action_space' (60% confidence)
+src/mario_env.py:76: unused attribute 'observation_space' (60% confidence)
+src/mario_env.py:80: unused attribute '_map_seed' (60% confidence)
+src/mario_env.py:108: unused attribute '_map_seed' (60% confidence)
+src/tilemap.py:25: unused variable 'TILES' (60% confidence)
+src/tilemap.py:72: unused variable 'can_stand_on' (60% confidence)
+src/tilemap.py:76: unused variable 'TILE_CONFIGS' (60% confidence)
+src/tilemap.py:98: unused variable 'TILE_WIDTH' (60% confidence)
+src/tilemap.py:99: unused variable 'TILE_HEIGHT' (60% confidence)
+src/tilemap.py:103: unused function 'get_tile_color' (60% confidence)
+src/train.py:51: unused method '_on_training_start' (60% confidence)
+src/train.py:55: unused method '_on_step' (60% confidence)
+src/train.py:66: unused method '_on_training_end' (60% confidence)
+src/train.py:108: unused method '_on_step' (60% confidence)
+src/train.py:223: unused attribute 'training' (60% confidence)
+src/train.py:224: unused attribute 'norm_reward' (60% confidence)
+src/train.py:231: unused attribute 'learning_rate' (60% confidence)
+src/tune.py:43: unused method '_on_step' (60% confidence)
+src/utils.py:37: unused function 'extract_observation_chunk' (60% confidence)
+src/utils.py:50: unused class 'InputValidator' (60% confidence)
+src/utils.py:53: unused variable 'VALID_ACTIONS' (60% confidence)
+src/utils.py:62: unused method 'validate_action' (60% confidence)
+src/utils.py:63: unused variable 'cls' (100% confidence)
+src/utils.py:87: unused function 'flatten_observation' (60% confidence)
+src/utils.py:97: unused function 'create_observation_matrix' (60% confidence)
+src/websocket_handlers.py:33: unused variable 'score' (60% confidence)
+src/websocket_handlers.py:34: unused variable 'distance' (60% confidence)
+src/websocket_handlers.py:35: unused variable 'last_reward' (60% confidence)
+src/websocket_handlers.py:39: unused variable 'deaths' (60% confidence)
+src/websocket_handlers.py:136: unused method 'get_session' (60% confidence)
+src/websocket_handlers.py:162: unused method 'handle_auto_mode' (60% confidence)
+src/websocket_handlers.py:237: unused attribute 'deaths' (60% confidence)
+src/websocket_handlers.py:250: unused class 'InputHandler' (60% confidence)
+src/websocket_handlers.py:253: unused variable 'VALID_ACTIONS' (60% confidence)
+src/websocket_handlers.py:261: unused method 'validate_action' (60% confidence)
+src/websocket_handlers.py:262: unused variable 'cls' (100% confidence)
+
+=== PYLINT ===
+************* Module src.mario_env
+src/mario_env.py:29:0: C0301: Line too long (105/100) (line-too-long)
+src/mario_env.py:326:0: C0301: Line too long (105/100) (line-too-long)
+src/mario_env.py:342:0: C0301: Line too long (101/100) (line-too-long)
+src/mario_env.py:358:0: C0301: Line too long (101/100) (line-too-long)
+src/mario_env.py:62:0: W0223: Method 'render' is abstract in class 'Env' but is not overridden in child class 'MarioEnv' (abstract-method)
+src/mario_env.py:62:0: R0902: Too many instance attributes (24/7) (too-many-instance-attributes)
+src/mario_env.py:141:4: R0914: Too many local variables (41/15) (too-many-locals)
+src/mario_env.py:148:8: C0415: Import outside toplevel (physics.ACCEL_GROUND, physics.ACCEL_AIR, physics.FRICTION) (import-outside-toplevel)
+src/mario_env.py:166:11: R1716: Simplify chained comparison between the operands (chained-comparison)
+src/mario_env.py:141:4: R0912: Too many branches (21/12) (too-many-branches)
+src/mario_env.py:141:4: R0915: Too many statements (89/50) (too-many-statements)
+src/mario_env.py:337:46: E1136: Value 'best' is unsubscriptable (unsubscriptable-object)
+src/mario_env.py:353:38: E1136: Value 'best' is unsubscriptable (unsubscriptable-object)
+src/mario_env.py:449:4: R0914: Too many local variables (21/15) (too-many-locals)
+src/mario_env.py:10:0: C0411: standard import "typing.Optional" should be placed before third party imports "gymnasium", "numpy", "gymnasium.spaces" (wrong-import-order)
+************* Module src.physics
+src/physics.py:41:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/physics.py:45:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/physics.py:54:0: R0902: Too many instance attributes (8/7) (too-many-instance-attributes)
+src/physics.py:66:0: R0914: Too many local variables (16/15) (too-many-locals)
+src/physics.py:96:7: R1716: Simplify chained comparison between the operands (chained-comparison)
+src/physics.py:123:0: R0913: Too many arguments (10/5) (too-many-arguments)
+src/physics.py:123:0: R0917: Too many positional arguments (9/5) (too-many-positional-arguments)
+src/physics.py:123:0: R0914: Too many local variables (17/15) (too-many-locals)
+src/physics.py:170:0: R0913: Too many arguments (8/5) (too-many-arguments)
+src/physics.py:170:0: R0917: Too many positional arguments (8/5) (too-many-positional-arguments)
+src/physics.py:170:0: R0914: Too many local variables (16/15) (too-many-locals)
+src/physics.py:9:0: W0611: Unused field imported from dataclasses (unused-import)
+************* Module src.utils
+src/utils.py:11:4: R0913: Too many arguments (6/5) (too-many-arguments)
+src/utils.py:11:4: R0917: Too many positional arguments (6/5) (too-many-positional-arguments)
+src/utils.py:12:39: W0613: Unused argument 'old_y' (unused-argument)
+src/utils.py:13:25: W0613: Unused argument 'tile_at_position' (unused-argument)
+src/utils.py:5:0: R0903: Too few public methods (1/2) (too-few-public-methods)
+src/utils.py:50:0: R0903: Too few public methods (1/2) (too-few-public-methods)
+************* Module src.tune
+src/tune.py:17:0: E0401: Unable to import 'optuna' (import-error)
+src/tune.py:26:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/tune.py:97:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/tune.py:137:15: W0212: Access to a protected member _avg_distance of a client class (protected-access)
+src/tune.py:142:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/tune.py:168:10: W1309: Using an f-string that does not have any interpolated variables (f-string-without-interpolation)
+src/tune.py:207:4: W1514: Using open without explicitly specifying an encoding (unspecified-encoding)
+************* Module src.train
+src/train.py:73:0: C0301: Line too long (101/100) (line-too-long)
+src/train.py:180:0: C0301: Line too long (102/100) (line-too-long)
+src/train.py:91:8: W1514: Using open without explicitly specifying an encoding (unspecified-encoding)
+src/train.py:124:0: R0914: Too many local variables (26/15) (too-many-locals)
+src/train.py:141:4: C0415: Import outside toplevel (torch) (import-outside-toplevel)
+src/train.py:174:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/train.py:189:4: C0103: Variable name "TUNED_CONFIG_PATH" doesn't conform to snake_case naming style (invalid-name)
+src/train.py:193:13: W1514: Using open without explicitly specifying an encoding (unspecified-encoding)
+src/train.py:200:13: W1514: Using open without explicitly specifying an encoding (unspecified-encoding)
+src/train.py:174:0: R0915: Too many statements (69/50) (too-many-statements)
+************* Module src.websocket_handlers
+src/websocket_handlers.py:29:0: R0902: Too many instance attributes (11/7) (too-many-instance-attributes)
+src/websocket_handlers.py:65:4: C0116: Missing function or method docstring (missing-function-docstring)
+src/websocket_handlers.py:77:4: C0116: Missing function or method docstring (missing-function-docstring)
+src/websocket_handlers.py:145:4: C0116: Missing function or method docstring (missing-function-docstring)
+src/websocket_handlers.py:155:0: R0903: Too few public methods (1/2) (too-few-public-methods)
+src/websocket_handlers.py:195:4: C0116: Missing function or method docstring (missing-function-docstring)
+src/websocket_handlers.py:195:4: R0913: Too many arguments (12/5) (too-many-arguments)
+src/websocket_handlers.py:195:4: R0917: Too many positional arguments (12/5) (too-many-positional-arguments)
+src/websocket_handlers.py:195:4: R0914: Too many local variables (19/15) (too-many-locals)
+src/websocket_handlers.py:184:0: R0903: Too few public methods (1/2) (too-few-public-methods)
+src/websocket_handlers.py:250:0: R0903: Too few public methods (1/2) (too-few-public-methods)
+src/websocket_handlers.py:9:0: W0611: Unused GRAVITY imported from physics (unused-import)
+src/websocket_handlers.py:9:0: W0611: Unused GOOMBA_SPEED imported from physics (unused-import)
+src/websocket_handlers.py:9:0: W0611: Unused DT imported from physics (unused-import)
+src/websocket_handlers.py:9:0: W0611: Unused ACTIONS imported from physics as PHYSICS_ACTIONS (unused-import)
+src/websocket_handlers.py:13:0: W0611: Unused TILE_GOOMBA imported from tilemap (unused-import)
+src/websocket_handlers.py:13:0: W0611: Unused TILE_BULLET_BILL imported from tilemap (unused-import)
+************* Module src.map_generator
+src/map_generator.py:23:4: C0116: Missing function or method docstring (missing-function-docstring)
+src/map_generator.py:27:4: C0116: Missing function or method docstring (missing-function-docstring)
+src/map_generator.py:139:19: R1716: Simplify chained comparison between the operands (chained-comparison)
+src/map_generator.py:173:4: R0914: Too many local variables (20/15) (too-many-locals)
+src/map_generator.py:173:4: R0912: Too many branches (13/12) (too-many-branches)
+src/map_generator.py:40:0: R0903: Too few public methods (1/2) (too-few-public-methods)
+src/map_generator.py:219:4: R0914: Too many local variables (16/15) (too-many-locals)
+************* Module src.main
+src/main.py:170:0: C0301: Line too long (102/100) (line-too-long)
+src/main.py:172:0: C0301: Line too long (103/100) (line-too-long)
+src/main.py:180:0: C0301: Line too long (104/100) (line-too-long)
+src/main.py:352:0: C0301: Line too long (110/100) (line-too-long)
+src/main.py:353:0: C0301: Line too long (105/100) (line-too-long)
+src/main.py:375:0: C0301: Line too long (115/100) (line-too-long)
+src/main.py:41:0: C0103: Constant name "_ppo_model" doesn't conform to UPPER_CASE naming style (invalid-name)
+src/main.py:42:0: C0103: Constant name "_vecnorm" doesn't conform to UPPER_CASE naming style (invalid-name)
+src/main.py:43:0: C0103: Constant name "_training_process" doesn't conform to UPPER_CASE naming style (invalid-name)
+src/main.py:47:0: C0103: Constant name "_demo_runs" doesn't conform to UPPER_CASE naming style (invalid-name)
+src/main.py:50:0: C0103: Constant name "_last_train_from_scratch" doesn't conform to UPPER_CASE naming style (invalid-name)
+Unable to create directory /Users/huntekah/Library/Caches/pylint
+Unable to create file /Users/huntekah/Library/Caches/pylint/src_1.stats: [Errno 2] No such file or directory: '/Users/huntekah/Library/Caches/pylint/src_1.stats'
+src/main.py:51:0: C0103: Constant name "_last_train_used_demos" doesn't conform to UPPER_CASE naming style (invalid-name)
+src/main.py:55:0: C0115: Missing class docstring (missing-class-docstring)
+src/main.py:74:0: C0115: Missing class docstring (missing-class-docstring)
+src/main.py:91:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/main.py:92:4: W0603: Using the global statement (global-statement)
+src/main.py:109:19: W0718: Catching too general exception Exception (broad-exception-caught)
+src/main.py:98:16: C0415: Import outside toplevel (stable_baselines3.PPO) (import-outside-toplevel)
+src/main.py:99:16: C0415: Import outside toplevel (stable_baselines3.common.vec_env.DummyVecEnv, stable_baselines3.common.vec_env.VecNormalize) (import-outside-toplevel)
+src/main.py:100:16: C0415: Import outside toplevel (mario_env.MarioEnv) (import-outside-toplevel)
+src/main.py:103:52: W0640: Cell variable MarioEnv defined in loop (cell-var-from-loop)
+src/main.py:114:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/main.py:122:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/main.py:128:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/main.py:128:0: R0913: Too many arguments (7/5) (too-many-arguments)
+src/main.py:128:0: R0917: Too many positional arguments (7/5) (too-many-positional-arguments)
+src/main.py:128:0: R0914: Too many local variables (33/15) (too-many-locals)
+src/main.py:128:0: R0912: Too many branches (13/12) (too-many-branches)
+src/main.py:208:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/main.py:213:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/main.py:225:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/main.py:231:8: W0707: Consider explicitly re-raising using 'raise HTTPException(status_code=500, detail=str(e)) from e' (raise-missing-from)
+src/main.py:235:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/main.py:251:8: W0707: Consider explicitly re-raising using 'raise HTTPException(status_code=500, detail=str(e)) from e' (raise-missing-from)
+src/main.py:255:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/main.py:255:0: R0914: Too many local variables (23/15) (too-many-locals)
+src/main.py:256:4: W0603: Using the global statement (global-statement)
+src/main.py:387:11: W0718: Catching too general exception Exception (broad-exception-caught)
+src/main.py:258:4: R1702: Too many nested blocks (6/5) (too-many-nested-blocks)
+src/main.py:258:4: R1702: Too many nested blocks (6/5) (too-many-nested-blocks)
+src/main.py:258:4: R1702: Too many nested blocks (7/5) (too-many-nested-blocks)
+src/main.py:258:4: R1702: Too many nested blocks (6/5) (too-many-nested-blocks)
+src/main.py:255:0: R0912: Too many branches (24/12) (too-many-branches)
+src/main.py:255:0: R0915: Too many statements (84/50) (too-many-statements)
+src/main.py:392:0: C0115: Missing class docstring (missing-class-docstring)
+src/main.py:399:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/main.py:438:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/main.py:439:4: W0603: Using the global statement (global-statement)
+src/main.py:488:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/main.py:498:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/main.py:508:11: W0718: Catching too general exception Exception (broad-exception-caught)
+src/main.py:502:26: W1514: Using open without explicitly specifying an encoding (unspecified-encoding)
+src/main.py:513:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/main.py:514:4: W0602: Using global for '_training_process' but no assignment is done (global-variable-not-assigned)
+src/main.py:523:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/main.py:524:4: W0603: Using the global statement (global-statement)
+src/main.py:532:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/main.py:546:0: C0116: Missing function or method docstring (missing-function-docstring)
+src/main.py:1:0: R0801: Similar lines in 2 files
+==src.utils:[54:88]
+==src.websocket_handlers:[253:283]
+        "left": (True, False, False),
+        "right": (False, True, False),
+        "jump": (False, False, True),
+        "left_jump": (True, False, True),
+        "right_jump": (False, True, True),
+    }
+
+    @classmethod
+    def validate_action(cls, action: list) -> bool:
+        """Validate that action is within valid set."""
+        if len(action) != 3:
+            return False
+
+        left, right, jump = action
+
+        # Can't go both directions
+        if left and right:
+            return False
+
+        # Valid combinations
+        valid_combos = [
+            (False, False, False),  # Idle
+            (True, False, False),   # Left
+            (False, True, False),   # Right
+            (False, False, True),   # Jump
+            (True, False, True),    # Left + Jump
+            (False, True, True),    # Right + Jump
+        ]
+
+        return (left, right, jump) in valid_combos
+
+
+def flatten_observation(obs_grid: np.ndarray) -> np.ndarray:
+    """Flatten observation grid and add velocity info.""" (duplicate-code)
+src/main.py:1:0: R0801: Similar lines in 2 files
+==src.mario_env:[285:293]
+==src.websocket_handlers:[107:115]
+        chunk_id = col // TILES_PER_CHUNK
+        local_col = col % TILES_PER_CHUNK
+        chunk = self._get_chunk(chunk_id)
+        if local_col >= chunk.width or row >= chunk.height:
+            return TILE_EMPTY
+        return chunk.tiles[row][local_col]
+
+    def _set_tile(self, row: int, col: int, tile_id: int): (duplicate-code)
+src/main.py:1:0: R0801: Similar lines in 2 files
+==src.mario_env:[275:282]
+==src.websocket_handlers:[100:107]
+                for cid in to_remove:
+                    del self._chunks[cid]
+        return self._chunks[chunk_id]
+
+    def _get_tile(self, row: int, col: int) -> int:
+        if row < 0 or row >= MAP_HEIGHT or col < 0:
+            return TILE_EMPTY (duplicate-code)
+
+-----------------------------------
+Your code has been rated at 8.99/10
+
+
+=== END ===

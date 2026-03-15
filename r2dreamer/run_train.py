@@ -1,0 +1,192 @@
+"""R2-Dreamer training for Mario.
+
+Usage:
+    python run_train.py                          # auto-detects device, resumes latest.pt
+    python run_train.py --steps 100000           # long run (saves best.pt when eval improves)
+    python run_train.py --eval-every 1000        # evaluate every 1k steps, save best when improved
+    python run_train.py --checkpoint-every 5000  # save latest.pt every 5k steps for resumption
+    python run_train.py --device cpu             # force CPU
+    python run_train.py --from-scratch           # discard checkpoint, start fresh
+    python run_train.py --big-model              # use original 12M param model (slow)
+
+Checkpoints:
+    - best.pt: saved whenever eval score improves (game loads this for play when present).
+    - latest.pt: saved every --checkpoint-every steps and at end (used for resuming training).
+"""
+import argparse
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+
+import torch
+from hydra import compose, initialize_config_dir
+
+from buffer import Buffer
+from dreamer import Dreamer
+from envs import make_envs
+from trainer import OnlineTrainer
+import tools
+
+torch.set_float32_matmul_precision("high")
+
+PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
+LOGDIR = PROJECT_ROOT / "backend" / "data" / "r2dreamer_logs"
+CONFIG_DIR = str(pathlib.Path(__file__).resolve().parent / "configs")
+
+
+def parse_args():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--steps", type=int, default=5_000)
+    parser.add_argument("--envs", type=int, default=4)
+    parser.add_argument("--batch-size", type=int, default=4)
+    parser.add_argument("--batch-length", type=int, default=16)
+    parser.add_argument("--train-ratio", type=int, default=16)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--logdir", type=str, default=str(LOGDIR))
+    parser.add_argument("--device", type=str, default="auto",
+                        choices=["auto", "cpu", "mps", "cuda"],
+                        help="Device for training (default: auto-detect)")
+    parser.add_argument("--from-scratch", action="store_true",
+                        help="Ignore existing checkpoint and start fresh")
+    parser.add_argument("--big-model", action="store_true",
+                        help="Use original 12M model (deter=2048) instead of Mario-tuned (deter=512)")
+    parser.add_argument("--eval-every", type=int, default=1000,
+                        help="Run evaluation every N steps (default 1000)")
+    parser.add_argument("--checkpoint-every", type=int, default=5000,
+                        help="Save latest.pt every N steps for resumption (default 5000)")
+    return parser.parse_args()
+
+
+def detect_device(requested: str) -> str:
+    if requested != "auto":
+        return requested
+    if torch.cuda.is_available():
+        return "cuda"
+    # MPS exists but is slower than CPU for small models and can produce NaN
+    # with float16 autocast. Only use it if explicitly requested.
+    return "cpu"
+
+
+def main():
+    args = parse_args()
+    device = detect_device(args.device)
+    logdir = pathlib.Path(args.logdir)
+    logdir.mkdir(parents=True, exist_ok=True)
+
+    model_size = "size12M" if args.big_model else "size_mario"
+
+    with initialize_config_dir(config_dir=CONFIG_DIR, version_base=None):
+        model_cfg = compose(config_name="configs", overrides=[
+            "env=mario",
+            f"device={device}",
+            "buffer.storage_device=cpu",
+            "model.compile=False",
+            f"model={model_size}",
+            f"batch_size={args.batch_size}",
+            f"batch_length={args.batch_length}",
+        ])
+
+    from omegaconf import OmegaConf
+    env_config = OmegaConf.create({
+        "task": "mario_default",
+        "steps": args.steps,
+        "env_num": args.envs,
+        "eval_episode_num": max(1, args.envs // 4),
+        "action_repeat": 1,
+        "train_ratio": args.train_ratio,
+        "time_limit": 16000,
+        "seed": args.seed,
+        "device": device,
+        "size": [64, 64],
+        "encoder": {"mlp_keys": ".*", "cnn_keys": "$^"},
+        "decoder": {"mlp_keys": ".*", "cnn_keys": "$^"},
+    })
+    buf_config = OmegaConf.create({
+        "batch_size": args.batch_size,
+        "batch_length": args.batch_length,
+        "max_size": 500_000,
+        "device": device,
+        "storage_device": "cpu",
+    })
+    trainer_config = OmegaConf.create({
+        "steps": args.steps,
+        "pretrain": 0,
+        "eval_every": args.eval_every,
+        "eval_episode_num": max(1, args.envs // 4),
+        "batch_size": args.batch_size,
+        "batch_length": args.batch_length,
+        "train_ratio": args.train_ratio,
+        "video_pred_log": False,
+        "params_hist_log": False,
+        "update_log_every": 500,
+        "action_repeat": 1,
+    })
+
+    tools.set_seed_everywhere(args.seed)
+    logger = tools.Logger(logdir)
+
+    print(f"Logdir: {logdir}")
+    print(f"Device: {device}  Model: {model_size}")
+    print(f"Steps: {args.steps:,}  Envs: {args.envs}  Batch: {args.batch_size}x{args.batch_length}")
+    print(f"Eval every: {args.eval_every}  Checkpoint (latest) every: {args.checkpoint_every}")
+
+    replay_buffer = Buffer(buf_config)
+
+    print("Creating environments...")
+    train_envs, eval_envs, obs_space, act_space = make_envs(env_config)
+
+    from omegaconf import OmegaConf
+    saved_model_config = OmegaConf.to_container(model_cfg.model, resolve=True)
+
+    print("Creating agent...")
+    agent = Dreamer(model_cfg.model, obs_space, act_space).to(device)
+
+    ckpt_path = logdir / "latest.pt"
+    if ckpt_path.exists() and not args.from_scratch:
+        print(f"Resuming from checkpoint: {ckpt_path}")
+        ckpt = torch.load(str(ckpt_path), map_location=device, weights_only=False)
+        try:
+            agent.load_state_dict(ckpt["agent_state_dict"])
+        except RuntimeError as e:
+            print("  Checkpoint incompatible with current architecture, starting fresh.")
+            print(f"  (Reason: {e})")
+            ckpt = None
+        if ckpt and "optims_state_dict" in ckpt:
+            try:
+                tools.recursively_load_optim_state_dict(agent, ckpt["optims_state_dict"])
+                print("  Restored optimizer state")
+            except Exception:
+                print("  Could not restore optimizer state (architecture changed), using fresh optimizer")
+        if ckpt:
+            print("  Agent weights loaded, continuing training")
+    elif args.from_scratch:
+        print("Starting from scratch (--from-scratch flag set)")
+    else:
+        print("No checkpoint found, starting fresh")
+
+    def save_checkpoint(agent, path, is_best=False):
+        items = {
+            "agent_state_dict": agent.state_dict(),
+            "optims_state_dict": tools.recursively_collect_optim_state_dict(agent),
+            "model_config": saved_model_config,
+        }
+        torch.save(items, path)
+
+    print("Starting training...")
+    policy_trainer = OnlineTrainer(
+        trainer_config, replay_buffer, logger, logdir, train_envs, eval_envs
+    )
+    policy_trainer.begin(
+        agent,
+        save_checkpoint_fn=save_checkpoint,
+        checkpoint_every=args.checkpoint_every,
+    )
+
+    print("Training complete! Saving final checkpoint...")
+    save_checkpoint(agent, logdir / "latest.pt", is_best=False)
+    print(f"Saved to {logdir / 'latest.pt'}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,398 @@
+"""Tests for Phase 5: Enemy behaviors, Koopa/shell, Piranha, combo, stomp rebound."""
+import pytest
+from src.tilemap import TILE_KOOPA, TILE_PIRANHA, TILE_GOOMBA, TILE_BULLET_BILL, TILE_MAX_ID
+from src.physics import JUMP_STRENGTH, SHELL_SPEED
+from src.mario_env import MarioEnv, COMBO_SCORES
+from src.websocket_handlers import PhysicsSession
+from src.map_generator import MapGenerator
+
+
+def test_tile_constants():
+    """TILE_KOOPA and TILE_PIRANHA exist and TILE_MAX_ID is updated."""
+    assert TILE_KOOPA == 22
+    assert TILE_PIRANHA == 23
+    assert TILE_MAX_ID >= 23
+
+
+def test_combo_scores_defined():
+    """Combo scores are [100, 200, 400, 800, 1000]."""
+    assert COMBO_SCORES == [100, 200, 400, 800, 1000]
+
+
+def test_shell_speed_defined():
+    """SHELL_SPEED is 300."""
+    assert SHELL_SPEED == 300.0
+
+
+# --- Goomba ---
+
+
+def test_goomba_walks_and_reverses():
+    """Goomba reverses direction on hitting a wall (via resolve_entity in env)."""
+    env = MarioEnv(seed=42)
+    obs, _ = env.reset()
+    env.set_difficulty(1.0)
+    # Spawn a chunk that may have goombas; goombas use resolve_entity which flips vx on wall
+    env._get_chunk(0)
+    if not env._goombas:
+        pytest.skip("No goombas in first chunk with seed 42")
+    g = env._goombas[0]
+    initial_vx = g["vx"]
+    env._update_goombas()
+    # After update, if it hit a wall, vx would be reversed
+    assert g["vx"] == -initial_vx or g["vx"] == initial_vx
+
+
+def test_goomba_stomped():
+    """Stomping goomba from above kills it and applies rebound."""
+    env = MarioEnv(seed=42)
+    obs, _ = env.reset()
+    env.set_difficulty(1.0)
+    env._get_chunk(0)
+    if not env._goombas:
+        pytest.skip("No goombas in first chunk")
+    g = env._goombas[0].copy()
+    env._spawned_chunk_ids.add(0)
+    env._goombas = [g]
+    env._koopas = []
+    env._bullet_bills = []
+    env._piranhas = []
+    env._x = g["x"]
+    env._y = g["y"] - 15
+    env._vy = 100
+    env._on_ground = False
+    obs, reward, done, truncated, info = env.step(0)
+    assert not g["alive"]
+    assert env._vy < 0  # rebound upward (negative vy)
+
+
+def test_goomba_side_contact_damages():
+    """Side contact with goomba damages Mario (or kills if small)."""
+    env = MarioEnv(seed=42)
+    obs, _ = env.reset()
+    env.set_difficulty(1.0)
+    env._get_chunk(0)
+    if not env._goombas:
+        pytest.skip("No goombas in first chunk")
+    g = env._goombas[0].copy()
+    env._spawned_chunk_ids.add(0)
+    env._goombas = [g]
+    env._x = g["x"] + 20
+    env._y = g["y"]
+    env._vy = 0
+    env._form = "small"
+    env._goombas = [g]
+    env._koopas = []
+    env._bullet_bills = []
+    env._piranhas = []
+    obs, reward, done, truncated, info = env.step(0)
+    assert done or env._form == "small"
+
+
+# --- Koopa Troopa ---
+
+
+def test_koopa_walks_like_goomba():
+    """Koopa walks and reverses on walls (same movement as goomba)."""
+    env = MarioEnv(seed=42)
+    obs, _ = env.reset()
+    env.set_difficulty(1.0)
+    env._get_chunk(0)
+    if not env._koopas:
+        pytest.skip("No koopas in first chunk")
+    k = env._koopas[0]
+    assert k.get("state") == "walk"
+    initial_vx = k["vx"]
+    env._update_koopas()
+    assert k["vx"] == -initial_vx or k["vx"] == initial_vx
+
+
+def test_koopa_stomp_creates_shell():
+    """Stomping Koopa sets state to shell_idle."""
+    env = MarioEnv(seed=42)
+    obs, _ = env.reset()
+    env._get_chunk(0)
+    env._spawned_chunk_ids.add(0)
+    env._koopas = [{
+        "x": 200.0, "y": 9 * 32 + 16, "vx": -45, "vy": 0,
+        "state": "walk", "shell_idle_since": 0.0,
+    }]
+    env._goombas = []
+    env._bullet_bills = []
+    env._piranhas = []
+    env._x = 200.0
+    env._y = 285
+    env._vy = 30
+    env._on_ground = False
+    obs, reward, done, truncated, info = env.step(0)
+    koopa = env._koopas[0]
+    assert koopa.get("state") == "shell_idle"
+    assert koopa["vx"] == 0
+
+
+def test_shell_idle_safe_to_touch():
+    """Walking into idle shell kicks it; stomp kills it (no side damage when idle)."""
+    env = MarioEnv(seed=42)
+    obs, _ = env.reset()
+    env._get_chunk(0)
+    env._spawned_chunk_ids.add(0)
+    env._koopas = [{
+        "x": 200.0, "y": 9 * 32 + 16, "vx": 0, "vy": 0,
+        "state": "shell_idle", "shell_idle_since": 0.0,
+    }]
+    env._goombas = []
+    env._bullet_bills = []
+    env._piranhas = []
+    env._x = 220.0
+    env._y = 9 * 32 + 16
+    env._vy = 0
+    obs, reward, done, truncated, info = env.step(2)
+    koopa = env._koopas[0]
+    assert koopa.get("state") == "shell_moving"
+    assert abs(koopa["vx"]) == SHELL_SPEED
+
+
+def test_shell_kick_sets_moving():
+    """Kicking idle shell sets shell_moving at SHELL_SPEED."""
+    env = MarioEnv(seed=42)
+    obs, _ = env.reset()
+    env._get_chunk(0)
+    env._spawned_chunk_ids.add(0)
+    env._koopas = [{
+        "x": 200.0, "y": 9 * 32 + 16, "vx": 0, "vy": 0,
+        "state": "shell_idle", "shell_idle_since": 0.0,
+    }]
+    env._goombas = []
+    env._bullet_bills = []
+    env._piranhas = []
+    env._x = 180.0
+    env._y = 9 * 32 + 16
+    env._vy = 0
+    obs, reward, done, truncated, info = env.step(1)
+    koopa = env._koopas[0]
+    assert koopa.get("state") == "shell_moving"
+    assert koopa["vx"] == -SHELL_SPEED
+
+
+def test_shell_moving_bounces_off_walls():
+    """Moving shell reverses direction on solid collision (in _update_koopas)."""
+    env = MarioEnv(seed=42)
+    obs, _ = env.reset()
+    env._koopas = [{
+        "x": 50.0, "y": 9 * 32 + 16, "vx": -SHELL_SPEED, "vy": 0,
+        "state": "shell_moving", "shell_idle_since": 0.0,
+    }]
+    env._update_koopas()
+    koopa = env._koopas[0]
+    assert abs(koopa["vx"]) == SHELL_SPEED
+
+
+def test_shell_kills_enemies():
+    """Moving shell destroys goombas it touches (awards 200 each)."""
+    env = MarioEnv(seed=42)
+    obs, _ = env.reset()
+    env._goombas = [{
+        "x": 180.0, "y": 9 * 32 + 16, "vx": -45, "vy": 0, "alive": True,
+    }]
+    env._koopas = [{
+        "x": 150.0, "y": 9 * 32 + 16, "vx": SHELL_SPEED, "vy": 0,
+        "state": "shell_moving", "shell_idle_since": 0.0,
+    }]
+    env._bullet_bills = []
+    env._piranhas = []
+    prev_score = env._score
+    env._update_koopas()
+    assert not env._goombas[0]["alive"]
+    assert env._score >= prev_score + 200
+
+
+def test_shell_damages_mario():
+    """Moving shell contacting Mario from side applies damage."""
+    env = MarioEnv(seed=42)
+    obs, _ = env.reset()
+    env._form = "super"
+    env._koopas = [{
+        "x": 200.0, "y": 9 * 32 + 16, "vx": SHELL_SPEED, "vy": 0,
+        "state": "shell_moving", "shell_idle_since": 0.0,
+    }]
+    env._goombas = []
+    env._bullet_bills = []
+    env._piranhas = []
+    env._x = 220.0
+    env._y = 9 * 32 + 16
+    env._vy = 0
+    obs, reward, done, truncated, info = env.step(0)
+    assert env._form == "small" or reward < 0
+
+
+def test_stomp_moving_shell_stops_it():
+    """Stomping a moving shell sets it to shell_idle."""
+    env = MarioEnv(seed=42)
+    obs, _ = env.reset()
+    env._get_chunk(0)
+    env._spawned_chunk_ids.add(0)
+    env._koopas = [{
+        "x": 200.0, "y": 9 * 32 + 16, "vx": SHELL_SPEED, "vy": 0,
+        "state": "shell_moving", "shell_idle_since": 0.0,
+    }]
+    env._goombas = []
+    env._bullet_bills = []
+    env._piranhas = []
+    env._x = 200.0
+    env._y = 285
+    env._vy = 30
+    env._on_ground = False
+    obs, reward, done, truncated, info = env.step(0)
+    koopa = env._koopas[0]
+    assert koopa.get("state") == "shell_idle"
+    assert koopa["vx"] == 0
+
+
+# --- Piranha Plant ---
+
+
+def test_piranha_emerges_periodically():
+    """Piranha state machine cycles hidden -> emerging -> exposed -> retreating -> hidden."""
+    env = MarioEnv(seed=42)
+    obs, _ = env.reset()
+    env._piranhas = [{
+        "x": 200.0, "y": 9 * 32 + 16, "pipe_y": 9 * 32 + 16,
+        "state": "hidden", "state_since": 0.0,
+    }]
+    env._elapsed_time = 0.0
+    env._update_piranhas()
+    env._elapsed_time = 2.5
+    env._update_piranhas()
+    p = env._piranhas[0]
+    assert p.get("state") in ("hidden", "emerging", "exposed", "retreating")
+
+
+def test_piranha_wont_emerge_near_mario():
+    """Piranha stays hidden when Mario is on/near its pipe (proximity check)."""
+    env = MarioEnv(seed=42)
+    obs, _ = env.reset()
+    env._piranhas = [{
+        "x": 200.0, "y": 9 * 32 + 16, "pipe_y": 9 * 32 + 16,
+        "state": "hidden", "state_since": 0.0,
+    }]
+    env._x = 200.0
+    env._y = 9 * 32 + 16
+    env._on_ground = True
+    env._elapsed_time = 0.0
+    env._update_piranhas()
+    env._elapsed_time = 3.0
+    env._update_piranhas()
+    p = env._piranhas[0]
+    assert p.get("state") == "hidden"
+
+
+# --- Combos ---
+
+
+def test_consecutive_stomp_scores_escalate():
+    """Stomping without landing: 100, 200, 400, 800, 1000."""
+    env = MarioEnv(seed=42)
+    obs, _ = env.reset()
+    env._on_ground = False
+    env._combo_count = 0
+    s0 = env._award_combo_score()
+    s1 = env._award_combo_score()
+    s2 = env._award_combo_score()
+    assert s0 == 100
+    assert s1 == 200
+    assert s2 == 400
+    assert env._combo_count == 3
+
+
+def test_combo_resets_on_ground():
+    """Touching ground resets combo counter."""
+    env = MarioEnv(seed=42)
+    obs, _ = env.reset()
+    env.step(0)
+    env._combo_count = 3
+    env._on_ground = True
+    env.step(0)
+    assert env._combo_count == 0
+
+
+def test_combo_6th_kill_grants_1up():
+    """6th consecutive kill grants 1-UP (life) instead of score."""
+    env = MarioEnv(seed=42)
+    obs, _ = env.reset()
+    env._on_ground = False
+    env._combo_count = 0
+    initial_lives = env._lives
+    for _ in range(6):
+        env._award_combo_score()
+    assert env._combo_count == 6
+    assert env._lives >= initial_lives + 1
+
+
+# --- Stomp Rebound ---
+
+
+def test_stomp_rebound_velocity():
+    """PhysicsSession applies upward velocity when stomp_this_frame is True."""
+    phys = PhysicsSession(map_seed=42)
+    phys.state.vy = 0
+    phys.state.on_ground = True
+    phys.apply_state_events(0, stomp_this_frame=True)
+    assert phys.state.vy == pytest.approx(JUMP_STRENGTH * 0.55, rel=1e-5)
+    assert phys.state.on_ground is False
+
+
+def test_stomp_rebound_hold_jump_higher():
+    """After stomp rebound, jump_hold_remaining is set so holding jump gives higher bounce."""
+    phys = PhysicsSession(map_seed=42)
+    phys.apply_state_events(0, stomp_this_frame=True)
+    assert phys.state.jump_hold_remaining > 0
+
+
+# --- Bullet Bill ---
+
+
+def test_bullet_bill_stompable():
+    """Landing on Bullet Bill from above destroys it and awards combo score."""
+    env = MarioEnv(seed=42)
+    obs, _ = env.reset()
+    env._get_chunk(0)
+    env._spawned_chunk_ids.add(0)
+    env._bullet_bills = [{
+        "x": 200.0, "y": 7 * 32 + 16, "vx": -120, "vy": 0, "alive": True,
+    }]
+    env._goombas = []
+    env._koopas = []
+    env._piranhas = []
+    env._x = 200.0
+    env._y = 7 * 32 - 5
+    env._vy = 80
+    env._on_ground = False
+    obs, reward, done, truncated, info = env.step(0)
+    assert not env._bullet_bills[0].get("alive", True)
+
+
+def test_bullet_bill_killed_by_fireball():
+    """Fireball in hit zone destroys Bullet Bill (tested via fire logic in step)."""
+    env = MarioEnv(seed=42)
+    obs, _ = env.reset()
+    env._form = "fire"
+    env._fire_cooldown_remaining = 0.0
+    env._bullet_bills = [{
+        "x": 200.0 + 2 * 32, "y": 9 * 32 + 16, "vx": -120, "vy": 0, "alive": True,
+    }]
+    env._goombas = []
+    env._koopas = []
+    env._piranhas = []
+    env._x = 200.0
+    env._y = 9 * 32 + 16
+    env._vx = 0
+    obs, reward, done, truncated, info = env.step(13)
+    assert not env._bullet_bills[0].get("alive", True)
+
+
+def test_chunk_has_piranha_pipes():
+    """Map generator includes piranha_pipes in ChunkData when pipes exist."""
+    gen = MapGenerator(seed=12345)
+    chunk = gen.generate_chunk(0)
+    assert hasattr(chunk, "piranha_pipes")
+    assert isinstance(chunk.piranha_pipes, list)

@@ -1,0 +1,12 @@
+defaults:
+  - _base_
+
+# Tuned for state-based Mario (141-dim obs after Phase 8, no images).
+# ~4x faster than size12M with minimal quality loss.
+deter: 256 # was 512
+hidden: 64 # was 128
+discrete: 16
+depth: 16
+units: 128
+act: 'SiLU'
+norm: True
