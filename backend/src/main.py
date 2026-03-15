@@ -16,7 +16,7 @@ import uvicorn
 from .tilemap import TILE_EMPTY, TILES_PER_CHUNK, TILE_MAX_ID, TILE_GOOMBA, TILE_BULLET_BILL, TILE_KOOPA
 from .map_generator import MapGenerator, RLMapGenerator
 from .websocket_handlers import WebSocketManager, RewardCalculator, PhysicsSession
-from .physics import ACTIONS
+from .physics import ACTION_NVEC, NUM_ACTION_FACTORS, decode_action
 from .mario_env import FIRE_COOLDOWN_SEC, OBS_DIM
 
 app = FastAPI(title="Infinite Mario - RL Backend")
@@ -76,7 +76,7 @@ class StateInput(BaseModel):
     is_dead: bool = False
     elapsed_ms: float = 0.0
     max_distance: float = 0.0
-    action_taken: int = -1
+    action_taken: List[int] = []
     mario_vx: float = 0.0
     mario_vy: float = 0.0
     on_ground: bool = False
@@ -135,17 +135,17 @@ def _ensure_r2dreamer_imports():
 
 
 def get_dreamer_obs_act_space():
-    """Return (obs_space, act_space) used when loading Dreamer. Must match training env (OBS_DIM, 26 actions)."""
+    """Return (obs_space, act_space) used when loading Dreamer. Must match training env."""
     import gymnasium as gym
-    n_actions = len(ACTIONS)
+    nvec = np.array(ACTION_NVEC)
     obs_space = gym.spaces.Dict({
         "state": gym.spaces.Box(-np.inf, np.inf, (OBS_DIM,), np.float32),
         "is_first": gym.spaces.Box(0, 1, (), bool),
         "is_last": gym.spaces.Box(0, 1, (), bool),
         "is_terminal": gym.spaces.Box(0, 1, (), bool),
     })
-    act_space = gym.spaces.Box(low=0, high=1, shape=(n_actions,), dtype=np.float32)
-    act_space.discrete = True
+    act_space = gym.spaces.Box(low=0, high=1, shape=nvec, dtype=np.float32)
+    act_space.multi_discrete = True
     return obs_space, act_space
 
 
@@ -203,8 +203,11 @@ def get_dreamer_model():
         return None
 
 
-def dreamer_predict(agent, obs: np.ndarray, session_id: str) -> int:
-    """Run one inference step with the Dreamer agent, maintaining RSSM state."""
+def dreamer_predict(agent, obs: np.ndarray, session_id: str) -> np.ndarray:
+    """Run one inference step with the Dreamer agent, maintaining RSSM state.
+
+    Returns a factored action array of shape (NUM_ACTION_FACTORS,).
+    """
     import torch
     from tensordict import TensorDict
 
@@ -228,8 +231,14 @@ def dreamer_predict(agent, obs: np.ndarray, session_id: str) -> int:
         action, new_state = agent.act(td, state, eval=True)
 
     _dreamer_states[session_id] = new_state
-    action_idx = int(action[0].argmax().item())
-    return action_idx
+    # Decode multi-one-hot: argmax within each factor's slice
+    raw = action[0]  # shape (sum(ACTION_NVEC),)
+    factors = []
+    offset = 0
+    for dim in ACTION_NVEC:
+        factors.append(int(raw[offset:offset + dim].argmax().item()))
+        offset += dim
+    return np.array(factors, dtype=np.int64)
 
 
 def dreamer_reset_state(session_id: str):
@@ -256,7 +265,8 @@ def build_obs(mario_x: float, mario_y: float, mario_vx: float = 0.0, mario_vy: f
               is_sprinting: float = 0.0, is_crouching: float = 0.0, skidding: float = 0.0,
               can_fire: float = 0.0,
               timer_normalized: float = 1.0, lives_normalized: float = 1.0,
-              prev_action_normalized: float = 0.0, fire_cooldown_remaining_norm: float = 0.0) -> np.ndarray:
+              prev_action: Optional[np.ndarray] = None,
+              fire_cooldown_remaining_norm: float = 0.0) -> np.ndarray:
     grid_radius = 5
     grid_size = 2 * grid_radius + 1
     tile_size = 32
@@ -316,6 +326,8 @@ def build_obs(mario_x: float, mario_y: float, mario_vx: float = 0.0, mario_vy: f
     form_super = 1.0 if mario_form == "super" else 0.0
     form_fire = 1.0 if mario_form == "fire" else 0.0
 
+    if prev_action is None:
+        prev_action = np.zeros(NUM_ACTION_FACTORS, dtype=np.int64)
     extra = np.array([
         np.clip(mario_vx / 185.0, -1.0, 1.0),
         np.clip(mario_vy / 600.0, -1.0, 1.0),
@@ -335,7 +347,11 @@ def build_obs(mario_x: float, mario_y: float, mario_vx: float = 0.0, mario_vy: f
         float(can_fire),
         float(np.clip(timer_normalized, 0.0, 1.0)),
         float(np.clip(lives_normalized, 0.0, 1.0)),
-        float(np.clip(prev_action_normalized, 0.0, 1.0)),
+        float(prev_action[0]) / 2.0,
+        float(prev_action[1]),
+        float(prev_action[2]),
+        float(prev_action[3]),
+        float(prev_action[4]),
         float(np.clip(fire_cooldown_remaining_norm, 0.0, 1.0)),
     ], dtype=np.float32)
 
@@ -437,12 +453,16 @@ async def game_websocket(websocket: WebSocket, session_id: str):
                     active_session.mario_x = state_data.mario_x
                     active_session.mario_y = state_data.mario_y
 
-                    action_taken = state_data.action_taken if state_data.action_taken >= 0 else 0
-                    action_taken = max(0, min(25, action_taken))
+                    if len(state_data.action_taken) == NUM_ACTION_FACTORS:
+                        action_taken = np.array(state_data.action_taken, dtype=np.int64)
+                        for i, mx in enumerate(ACTION_NVEC):
+                            action_taken[i] = max(0, min(mx - 1, action_taken[i]))
+                    else:
+                        action_taken = np.zeros(NUM_ACTION_FACTORS, dtype=np.int64)
                     if active_session.history:
                         last = active_session.history[-1]
-                        if isinstance(last, dict) and "action_index" in last:
-                            action_taken = last.get("action_index", action_taken)
+                        if isinstance(last, dict) and "action" in last:
+                            action_taken = np.array(last["action"], dtype=np.int64)
 
                     reward = reward_calculator.calculate_reward(
                         current_x=state_data.mario_x, current_y=state_data.mario_y,
@@ -461,7 +481,6 @@ async def game_websocket(websocket: WebSocket, session_id: str):
                         and not phys.state.crouching
                     ) else 0.0
                     fire_cooldown_remaining_norm = min(1.0, max(0.0, fire_cooldown_remaining / FIRE_COOLDOWN_SEC))
-                    prev_action_normalized = (action_taken if action_taken >= 0 else 0) / 25.0
                     obs = build_obs(
                         phys.state.x,
                         phys.state.y,
@@ -474,7 +493,7 @@ async def game_websocket(websocket: WebSocket, session_id: str):
                         is_crouching=1.0 if phys.state.crouching else 0.0,
                         skidding=1.0 if phys.state.skidding else 0.0,
                         can_fire=can_fire,
-                        prev_action_normalized=prev_action_normalized,
+                        prev_action=action_taken,
                         fire_cooldown_remaining_norm=fire_cooldown_remaining_norm,
                     )
 
@@ -485,25 +504,26 @@ async def game_websocket(websocket: WebSocket, session_id: str):
                         if dreamer is not None:
                             if state_data.is_dead:
                                 dreamer_reset_state(state_data.session_id)
-                            action_idx = dreamer_predict(dreamer, obs, state_data.session_id)
+                            action_arr = dreamer_predict(dreamer, obs, state_data.session_id)
                             ai_model = "R2-Dreamer"
                         else:
                             model = get_ppo_model()
                             if model is not None:
                                 policy_obs = normalize_obs_for_policy(obs)
-                                action_idx, _ = model.predict(policy_obs, deterministic=True)
-                                action_idx = int(action_idx)
+                                action_arr, _ = model.predict(policy_obs, deterministic=True)
+                                action_arr = np.asarray(action_arr, dtype=np.int64)
                                 ai_model = "PPO"
                             else:
-                                action_idx = 2
+                                action_arr = np.array([2, 0, 0, 0, 0], dtype=np.int64)
                                 ai_model = "random"
-                        active_session.history.append({"action_index": action_idx})
+                        active_session.history.append({"action": action_arr.tolist()})
 
                         for _ in range(spf):
-                            phys_snap = phys.step(action_idx)
+                            phys_snap = phys.step(action_arr)
+                        bools = decode_action(action_arr)
                         resp = ActionResponse(
                             session_id=state_data.session_id,
-                            action=list(ACTIONS[action_idx]),
+                            action=list(bools),
                             reward=reward, done=state_data.is_dead,
                         ).model_dump()
                         resp["physics"] = phys_snap
@@ -511,13 +531,12 @@ async def game_websocket(websocket: WebSocket, session_id: str):
                         await websocket.send_json(resp)
 
                     elif state_data.mode == "manual":
-                        ha = max(0, min(25, state_data.action_taken if state_data.action_taken >= 0 else 0))
-                        if 0 <= ha <= 25:
+                        if len(state_data.action_taken) == NUM_ACTION_FACTORS:
                             _demo_states.append(obs.copy())
-                            _demo_actions.append(ha)
+                            _demo_actions.append(action_taken.tolist())
 
                             for _ in range(spf):
-                                phys_snap = phys.step(ha)
+                                phys_snap = phys.step(action_taken)
                         else:
                             phys_snap = phys.snapshot()
 
@@ -576,8 +595,15 @@ class TrainRequest(BaseModel):
 def get_demo_action_distribution() -> dict[str, int]:
     if not _demo_actions:
         return {}
-    counts = np.bincount(np.asarray(_demo_actions, dtype=np.int64), minlength=26)
-    return {str(i): int(counts[i]) for i in range(26) if counts[i] > 0}
+    arr = np.array(_demo_actions, dtype=np.int64)
+    factor_names = ["direction", "jump", "sprint", "crouch", "fire"]
+    dist: dict[str, int] = {}
+    for i, name in enumerate(factor_names):
+        counts = np.bincount(arr[:, i], minlength=ACTION_NVEC[i])
+        for v in range(ACTION_NVEC[i]):
+            if counts[v] > 0:
+                dist[f"{name}={v}"] = int(counts[v])
+    return dist
 
 
 def normalize_chunk_payload(chunk_dict: dict[str, Any], requested_chunk_id: int) -> dict[str, Any]:

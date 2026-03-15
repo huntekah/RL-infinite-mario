@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Callable, Tuple
+from typing import Callable, Sequence, Tuple, Union
+
+import numpy as np
 
 TILE_SIZE = 32
 MAP_HEIGHT = 15
@@ -47,29 +49,25 @@ HALF_W_RATIO = 0.31
 HALF_H_SMALL = 0.41
 HALF_H_BIG = 0.68
 
-# Action table: 26 actions = (base 0-12) + fire flag (action >= 13).
-# Each entry: (left, right, jump, sprint, crouch, fire).
-def _mk(left: bool, right: bool, jump: bool, sprint: bool, crouch: bool, fire: bool = False) -> Tuple[bool, bool, bool, bool, bool, bool]:
-    return (left, right, jump, sprint, crouch, fire)
+# Factored action space: MultiDiscrete([3, 2, 2, 2, 2])
+#   [direction, jump, sprint, crouch, fire]
+#   direction: 0=idle, 1=left, 2=right
+ACTION_NVEC = [3, 2, 2, 2, 2]
+NUM_ACTION_FACTORS = len(ACTION_NVEC)
 
-ACTIONS: list[Tuple[bool, bool, bool, bool, bool, bool]] = [
-    _mk(False, False, False, False, False),   # 0 = idle
-    _mk(True,  False, False, False, False),   # 1 = left
-    _mk(False, True,  False, False, False),   # 2 = right
-    _mk(False, False, True,  False, False),   # 3 = jump
-    _mk(True,  False, True,  False, False),   # 4 = left+jump
-    _mk(False, True,  True,  False, False),   # 5 = right+jump
-    _mk(False, False, False, True,  False),   # 6 = sprint
-    _mk(True,  False, False, True,  False),   # 7 = sprint+left
-    _mk(False, True,  False, True,  False),   # 8 = sprint+right
-    _mk(False, False, True,  True,  False),   # 9 = sprint+jump
-    _mk(True,  False, True,  True,  False),   # 10 = sprint+left+jump
-    _mk(False, True,  True,  True,  False),   # 11 = sprint+right+jump
-    _mk(False, False, False, False, True),   # 12 = crouch
-]
-for i in range(13):
-    left, right, jump, sprint, crouch, _ = ACTIONS[i]
-    ACTIONS.append(_mk(left, right, jump, sprint, crouch, True))
+ActionArray = Union[np.ndarray, Sequence[int]]
+
+
+def decode_action(action: ActionArray) -> Tuple[bool, bool, bool, bool, bool, bool]:
+    """Convert a 5-element factored action into (left, right, jump, sprint, crouch, fire)."""
+    direction = int(action[0])
+    left = direction == 1
+    right = direction == 2
+    jump = bool(action[1])
+    sprint = bool(action[2])
+    crouch = bool(action[3])
+    fire = bool(action[4])
+    return left, right, jump, sprint, crouch, fire
 
 
 def half_width() -> float:
@@ -128,7 +126,7 @@ def damage_mario(state: PhysicsState, current_time: float) -> bool:
 
 def step_physics(
     state: PhysicsState,
-    action: int,
+    action: ActionArray,
     is_solid: IsSolidFn,
     dt: float = DT,
     *,
@@ -136,7 +134,7 @@ def step_physics(
     on_head_contact: Callable[[int, int], bool] | None = None,
 ) -> PhysicsState:
     """Advance Mario physics by one tick.  Mutates *state* in-place and returns it."""
-    left, right, jump, sprint, crouch, fire = ACTIONS[action]
+    left, right, jump, sprint, crouch, fire = decode_action(action)
     # Crouch only when on ground and big/fire
     state.crouching = crouch and state.on_ground and state.form != "small"
     state.fired_this_step = fire and state.form == "fire" and not state.crouching

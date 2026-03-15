@@ -8,7 +8,7 @@ import numpy as np
 
 from .physics import (
     TILE_SIZE, MAP_HEIGHT, DT,
-    PhysicsState, step_physics, damage_mario,
+    PhysicsState, step_physics, damage_mario, decode_action,
     JUMP_STRENGTH, JUMP_HOLD_WINDOW,
     SCORE_COIN, SCORE_ENEMY_STOMP, SCORE_POWERUP, SCORE_BRICK_BREAK,
     TIMER_INITIAL, TIMER_DECREMENT_PER_SEC, LIVES_INITIAL,
@@ -83,7 +83,7 @@ class PhysicsSession:
 
     # ---- public API used by the WS handler ----
 
-    def step(self, action: int) -> dict[str, Any]:
+    def step(self, action) -> dict[str, Any]:
         """Run one physics tick and return the authoritative state dict."""
         self._block_events.clear()
         step_physics(
@@ -93,7 +93,8 @@ class PhysicsSession:
         )
         self._elapsed_time += DT
         self._fire_cooldown_remaining = max(0.0, self._fire_cooldown_remaining - DT)
-        if action >= 13 and self.state.form == "fire" and not self.state.crouching and self._fire_cooldown_remaining <= 0:
+        _, _, _, _, _, fire_pressed = decode_action(action)
+        if fire_pressed and self.state.form == "fire" and not self.state.crouching and self._fire_cooldown_remaining <= 0:
             self._fire_cooldown_remaining = FIRE_COOLDOWN_SEC
         self._timer -= DT * TIMER_DECREMENT_PER_SEC
         if self._timer <= 0:
@@ -368,13 +369,12 @@ class MarioAIHandler:
                                state: np.ndarray) -> Dict[str, Any]:
         """Handle auto-play mode."""
         # Select action
-        action_idx = self.ai_agent.select_action(state, training=True)
-        action_vector = self.ai_agent.ACTIONS[action_idx]
+        action_arr = self.ai_agent.select_action(state, training=True)
+        action_vector = list(decode_action(action_arr))
 
-        # Store for reward calculation
         session.history.append({
             "type": "ai_action",
-            "action_index": action_idx,
+            "action": action_arr.tolist() if hasattr(action_arr, 'tolist') else list(action_arr),
             "action_vector": action_vector,
             "timestamp": asyncio.get_event_loop().time()
         })

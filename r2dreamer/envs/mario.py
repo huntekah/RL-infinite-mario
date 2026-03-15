@@ -57,7 +57,7 @@ class MarioR2Dreamer(gym.Env):
         return self._env.action_space
 
     def step(self, action):
-        obs_flat, reward, terminated, truncated, info = self._env.step(int(action))
+        obs_flat, reward, terminated, truncated, info = self._env.step(action)
         done = terminated or truncated
         obs = {
             "state": obs_flat.astype(np.float32),

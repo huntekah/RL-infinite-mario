@@ -1,6 +1,9 @@
 """Tests for World 1-1 replica and flagpole (Phase 6)."""
+import numpy as np
 import pytest
 from src.map_generator import MapGenerator, ChunkData
+
+A_IDLE = np.array([0, 0, 0, 0, 0], dtype=np.int64)
 from src.levels.world_1_1 import LAYOUT_1_1, ROWS, COLS, FLAGPOLE_COL, GROUND_ROW
 from src.tilemap import (
     TILE_EMPTY, TILE_GROUND, TILE_BLOCK, TILE_QUESTION,
@@ -143,7 +146,7 @@ def test_flagpole_score_scales_with_height():
     env._y = 3 * TILE_SIZE + 16  # row 3
     env._vy = 0.0
     env._on_ground = True  # avoid gravity changing y before flagpole check
-    obs, reward, done, truncated, info = env.step(0)
+    obs, reward, done, truncated, info = env.step(A_IDLE)
     assert info.get("flagpole_crossed") is True
     assert info.get("flagpole_score") == (9 - 3) * 500  # 3000
 
@@ -153,7 +156,7 @@ def test_flagpole_score_scales_with_height():
     env._y = 9 * TILE_SIZE + 16  # row 9 (lowest bonus)
     env._vy = 0.0
     env._on_ground = True
-    obs, reward, done, truncated, info = env.step(0)
+    obs, reward, done, truncated, info = env.step(A_IDLE)
     assert info.get("flagpole_crossed") is True
     # Score = (9 - row)*500; row 9 -> 0 (physics may nudge row to 8, giving 500)
     assert info.get("flagpole_score") in (0, 500)
@@ -168,13 +171,13 @@ def test_flagpole_only_triggers_once():
     env._x = FLAGPOLE_COL * TILE_SIZE + 1
     env._y = 5 * TILE_SIZE + 16
     env._flagpole_triggered = False
-    obs, reward, done, truncated, info = env.step(0)
+    obs, reward, done, truncated, info = env.step(A_IDLE)
     assert info.get("flagpole_crossed") is True
     first_score = info.get("flagpole_score")
 
     # Move further right and step again
     env._x = FLAGPOLE_COL * TILE_SIZE + 20
-    obs, reward, done, truncated, info = env.step(0)
+    obs, reward, done, truncated, info = env.step(A_IDLE)
     assert info.get("flagpole_crossed", False) is False
     assert info.get("flagpole_score", None) is None
     assert env._score >= first_score  # score not doubled

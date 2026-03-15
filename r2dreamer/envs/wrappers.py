@@ -98,6 +98,46 @@ class MultiOneHotAction(gym.Wrapper):
         return torch.cat(indexes, dim=-1) + self.index_low
 
 
+class FactoredOneHotAction(gym.Wrapper):
+    """Multi-one-hot wrapper for MultiDiscrete envs with standard step(action) API.
+
+    Converts concatenated one-hot vectors from the actor into per-factor
+    integer indices for the underlying MultiDiscrete env.
+    The action_space.shape is set to nvec so Dreamer sees the per-factor
+    dimensions for its MultiOneHotDist actor head.
+    """
+
+    def __init__(self, env):
+        assert isinstance(env.action_space, gym.spaces.MultiDiscrete)
+        super().__init__(env)
+        self._nvec = env.action_space.nvec
+        self._random = np.random.RandomState()
+        space = gym.spaces.Box(low=0, high=1, shape=self._nvec, dtype=np.float32)
+        space.multi_discrete = True
+        self.action_space = space
+
+    def step(self, action):
+        action = np.asarray(action, dtype=np.float32)
+        factors = []
+        offset = 0
+        for dim in self._nvec:
+            factors.append(int(np.argmax(action[offset:offset + dim])))
+            offset += dim
+        return self.env.step(np.array(factors, dtype=np.int64))
+
+    def reset(self):
+        return self.env.reset()
+
+    def _sample_action(self):
+        parts = []
+        for dim in self._nvec:
+            idx = self._random.randint(0, dim)
+            oh = np.zeros(dim, dtype=np.float32)
+            oh[idx] = 1.0
+            parts.append(oh)
+        return np.concatenate(parts)
+
+
 class RewardObs(gym.Wrapper):
     def __init__(self, env):
         super().__init__(env)

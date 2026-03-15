@@ -68,7 +68,7 @@ def make_env(config, id):
         from envs.mario import MarioR2Dreamer
 
         env = MarioR2Dreamer(task, seed=config.seed + id)
-        env = wrappers.OneHotAction(env)
+        env = wrappers.FactoredOneHotAction(env)
     else:
         raise NotImplementedError(suite)
     env = wrappers.TimeLimit(env, config.time_limit // config.action_repeat)

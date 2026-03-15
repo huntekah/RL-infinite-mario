@@ -1,4 +1,5 @@
 """Tests for Phase 3: power-ups, damage model, starman, 1-UP."""
+import numpy as np
 import pytest
 from src.physics import (
     PhysicsState,
@@ -8,6 +9,8 @@ from src.physics import (
     SCORE_ENEMY_STAR,
 )
 from src.mario_env import MarioEnv
+
+A_RIGHT = np.array([2, 0, 0, 0, 0], dtype=np.int64)
 from src.tilemap import TILE_1UP_MUSHROOM, TILE_MAX_ID
 
 
@@ -92,7 +95,7 @@ def test_starman_kills_enemy():
     env._x = 200.0
     env._y = 300.0
     env._vy = 0
-    obs, reward, done, truncated, info = env.step(2)
+    obs, reward, done, truncated, info = env.step(A_RIGHT)
     assert env._goombas[0]["alive"] is False
     assert env._score == score_before + SCORE_ENEMY_STAR
     assert not done

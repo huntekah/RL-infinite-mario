@@ -11,7 +11,7 @@ import numpy as np
 
 from src.mario_env import MarioEnv, OBS_DIM, EXTRA_OBS_DIM, GRID_SIZE
 from src.tilemap import TILES_PER_CHUNK
-from src.physics import TILE_SIZE
+from src.physics import TILE_SIZE, ACTION_NVEC
 
 
 # --- 7.1 Environment smoke ---
@@ -21,7 +21,7 @@ def test_env_10k_steps_no_crash():
     env = MarioEnv(seed=42)
     obs, _ = env.reset()
     assert obs.shape == (OBS_DIM,), f"Obs shape mismatch: {obs.shape} vs {OBS_DIM}"
-    assert env.action_space.n == 26, f"Action space: {env.action_space.n} vs 26"
+    np.testing.assert_array_equal(env.action_space.nvec, ACTION_NVEC)
 
     for step in range(10_000):
         action = env.action_space.sample()
@@ -42,10 +42,10 @@ def test_obs_shape_matches_obs_dim():
     assert len(obs) == OBS_DIM
 
 
-def test_action_space_is_26():
-    """Action space is Discrete(26) after Phase 2 expansion."""
+def test_action_space_is_multi_discrete():
+    """Action space is MultiDiscrete([3, 2, 2, 2, 2])."""
     env = MarioEnv(seed=42)
-    assert env.action_space.n == 26
+    np.testing.assert_array_equal(env.action_space.nvec, ACTION_NVEC)
 
 
 # --- 7.2 R2-Dreamer wrapper ---
@@ -75,10 +75,10 @@ def test_r2dreamer_wrapper_obs_space():
 
 
 def test_r2dreamer_wrapper_action_space():
-    """MarioR2Dreamer action_space.n == 26."""
+    """MarioR2Dreamer action_space is MultiDiscrete([3, 2, 2, 2, 2])."""
     Wrapper = _get_r2dreamer_wrapper()
     env = Wrapper(seed=0)
-    assert env.action_space.n == 26
+    np.testing.assert_array_equal(env.action_space.nvec, ACTION_NVEC)
 
 
 def test_r2dreamer_wrapper_step_shapes():
@@ -87,7 +87,7 @@ def test_r2dreamer_wrapper_step_shapes():
     env = Wrapper(seed=0)
     obs = env.reset()
     assert "state" in obs and obs["state"].shape == (OBS_DIM,)
-    action = 0
+    action = np.zeros(len(ACTION_NVEC), dtype=np.int64)
     obs, reward, done, info = env.step(action)
     assert isinstance(obs, dict) and obs["state"].shape == (OBS_DIM,)
     assert isinstance(reward, (int, float))
@@ -217,7 +217,7 @@ def test_agent_can_reach_procedural_zone():
     """
     env = MarioEnv(seed=42)
     obs, _ = env.reset()
-    right_jump = 5  # right + jump
+    right_jump = np.array([2, 1, 0, 0, 0], dtype=np.int64)  # right + jump
     spawn_x = env._x
     min_progress = spawn_x + 5 * TILE_SIZE  # at least 5 tiles of progress
     max_x = env._x

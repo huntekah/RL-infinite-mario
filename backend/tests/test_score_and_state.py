@@ -1,4 +1,6 @@
 """Tests for Phase 1: score system, lives, timer, game over."""
+import numpy as np
+
 from src.physics import (
     SCORE_COIN,
     SCORE_ENEMY_STOMP,
@@ -8,6 +10,8 @@ from src.physics import (
     LIVES_INITIAL,
     DT,
 )
+
+A_IDLE = np.array([0, 0, 0, 0, 0], dtype=np.int64)
 from src.mario_env import MarioEnv
 from src.websocket_handlers import PhysicsSession
 
@@ -52,7 +56,7 @@ def test_death_decrements_lives():
     initial_lives = env._lives
     # Move Mario below the map to trigger pit death
     env._y = (15 + 3) * 32 + 1
-    obs, reward, done, truncated, info = env.step(0)
+    obs, reward, done, truncated, info = env.step(A_IDLE)
     assert done
     assert info["lives"] == initial_lives - 1
 
@@ -63,7 +67,7 @@ def test_game_over_at_zero_lives():
     env.reset()
     env._lives = 1
     env._y = (15 + 3) * 32 + 1
-    obs, reward, done, truncated, info = env.step(0)
+    obs, reward, done, truncated, info = env.step(A_IDLE)
     assert done
     assert info["game_over"] is True
     assert info["lives"] == 0
@@ -74,7 +78,7 @@ def test_timer_counts_down():
     env = MarioEnv(seed=42)
     env.reset()
     initial_timer = env._timer
-    env.step(0)
+    env.step(A_IDLE)
     expected_decrement = DT * TIMER_DECREMENT_PER_SEC
     assert env._timer == initial_timer - expected_decrement
 
@@ -84,7 +88,7 @@ def test_timer_zero_triggers_death():
     env = MarioEnv(seed=42)
     env.reset()
     env._timer = 0.05  # One step will decrement by DT*2.5 ~= 0.083, so timer hits 0
-    obs, reward, done, truncated, info = env.step(0)
+    obs, reward, done, truncated, info = env.step(A_IDLE)
     assert env._timer <= 0
     assert done
     assert info["lives"] == 2
@@ -111,7 +115,7 @@ def test_score_in_info():
     """Step info includes score, lives, timer, game_over."""
     env = MarioEnv(seed=42)
     env.reset()
-    obs, reward, done, truncated, info = env.step(0)
+    obs, reward, done, truncated, info = env.step(A_IDLE)
     assert "score" in info
     assert "lives" in info
     assert "timer" in info

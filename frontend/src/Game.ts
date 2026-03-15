@@ -84,7 +84,7 @@ interface StatePayload {
         is_dead: boolean;
         elapsed_ms: number;
         max_distance: number;
-        action_taken: number;
+        action_taken: number[];
         mario_vx: number;
         mario_vy: number;
         on_ground: boolean;
@@ -141,7 +141,7 @@ export class Application extends Phaser.Scene {
     private startTime = 0;
     private sessionId = `session_${Date.now()}`;
     private mapSeed = Math.floor(Math.random() * 1_000_000_000);
-    private currentAction = 0;
+    private currentAction: number[] = [0, 0, 0, 0, 0];
     private gameSpeed = 1;
 
     private marioForm: MarioForm = 'small';
@@ -715,26 +715,13 @@ export class Application extends Phaser.Scene {
         }
         this.prevFirePressed = firePressed;
 
-        // Map inputs to action index 0-25: base 0-12, +13 if fire
-        let base: number;
-        if (crouchPressed && this.marioForm !== 'small') {
-            base = 12;
-        } else if (sprintPressed) {
-            if (moveLeft && jumpPressed) base = 10;
-            else if (moveRight && jumpPressed) base = 11;
-            else if (jumpPressed) base = 9;
-            else if (moveLeft) base = 7;
-            else if (moveRight) base = 8;
-            else base = 6;
-        } else {
-            if (moveLeft && jumpPressed) base = 4;
-            else if (moveRight && jumpPressed) base = 5;
-            else if (jumpPressed) base = 3;
-            else if (moveLeft) base = 1;
-            else if (moveRight) base = 2;
-            else base = 0;
-        }
-        this.currentAction = firePressed && this.marioForm === 'fire' && !this.serverCrouching ? base + 13 : base;
+        // Factored action: [direction, jump, sprint, crouch, fire]
+        const direction = moveLeft && !moveRight ? 1 : moveRight && !moveLeft ? 2 : 0;
+        const jump = jumpPressed ? 1 : 0;
+        const sprint = sprintPressed ? 1 : 0;
+        const crouch = crouchPressed && this.marioForm !== 'small' ? 1 : 0;
+        const fire = firePressed && this.marioForm === 'fire' && !this.serverCrouching ? 1 : 0;
+        this.currentAction = [direction, jump, sprint, crouch, fire];
     }
 
     /**
@@ -1570,24 +1557,29 @@ export class Application extends Phaser.Scene {
             enemy.destroy();
             return;
         }
+        const body = enemy.body as Phaser.Physics.Arcade.Body;
         if (enemyType === TILE_KOOPA && state === 'shell_moving') {
-            const body = enemy.body as Phaser.Physics.Arcade.Body;
-            if (body.blocked.left || body.blocked.right) {
-                enemy.setVelocityX(-(body.velocity.x || 0));
+            if (body.blocked.left && body.velocity.x <= 0) {
+                enemy.setVelocityX(SHELL_SPEED);
+            } else if (body.blocked.right && body.velocity.x >= 0) {
+                enemy.setVelocityX(-SHELL_SPEED);
             }
             return;
         }
         if (enemyType !== TILE_GOOMBA && enemyType !== TILE_KOOPA) return;
-        const body = enemy.body as Phaser.Physics.Arcade.Body;
-        if (body.blocked.left || body.blocked.right) {
-            enemy.setVelocityX(-body.velocity.x || (body.blocked.left ? GOOMBA_SPEED : -GOOMBA_SPEED));
-            enemy.flipX = enemy.body!.velocity.x > 0;
+        if (body.blocked.left && body.velocity.x <= 0) {
+            enemy.setVelocityX(GOOMBA_SPEED);
+            enemy.flipX = true;
+        } else if (body.blocked.right && body.velocity.x >= 0) {
+            enemy.setVelocityX(-GOOMBA_SPEED);
+            enemy.flipX = false;
         }
     }
 
     private onEnemyEnemyCollision(aObj: any, bObj: any): void {
         const a = aObj as Phaser.Physics.Arcade.Sprite;
         const b = bObj as Phaser.Physics.Arcade.Sprite;
+        if (!a.active || !b.active) return;
         const aType = a.getData('enemyType');
         const bType = b.getData('enemyType');
         const aState = a.getData('state') as EnemyState;
@@ -1595,10 +1587,12 @@ export class Application extends Phaser.Scene {
         if (aType === TILE_BULLET) {
             this.spawnExplosion(a.x, a.y);
             a.destroy();
+            return;
         }
         if (bType === TILE_BULLET) {
             this.spawnExplosion(b.x, b.y);
             b.destroy();
+            return;
         }
         if (aType === TILE_KOOPA && aState === 'shell_moving') {
             if (bType === TILE_KOOPA && bState === 'shell_moving') {
@@ -1609,12 +1603,28 @@ export class Application extends Phaser.Scene {
                 b.destroy();
                 this.showFloatingScore(b.x, b.y - 16, 200);
             }
+            return;
         }
         if (bType === TILE_KOOPA && bState === 'shell_moving') {
-            if (aType !== TILE_KOOPA || aState !== 'shell_moving') {
-                a.destroy();
-                this.showFloatingScore(a.x, a.y - 16, 200);
+            a.destroy();
+            this.showFloatingScore(a.x, a.y - 16, 200);
+            return;
+        }
+        // Walking enemies bounce off each other
+        const aWalking = (aType === TILE_GOOMBA || (aType === TILE_KOOPA && aState === 'walk'));
+        const bWalking = (bType === TILE_GOOMBA || (bType === TILE_KOOPA && bState === 'walk'));
+        if (aWalking && bWalking) {
+            const aBody = a.body as Phaser.Physics.Arcade.Body;
+            const bBody = b.body as Phaser.Physics.Arcade.Body;
+            if (a.x <= b.x) {
+                aBody.velocity.x = -GOOMBA_SPEED;
+                bBody.velocity.x = GOOMBA_SPEED;
+            } else {
+                aBody.velocity.x = GOOMBA_SPEED;
+                bBody.velocity.x = -GOOMBA_SPEED;
             }
+            a.flipX = aBody.velocity.x > 0;
+            b.flipX = bBody.velocity.x > 0;
         }
         if (aType === TILE_GOOMBA && bType === TILE_GOOMBA) {
             a.setVelocityX(-Math.sign(a.body!.velocity.x || -1) * GOOMBA_SPEED);

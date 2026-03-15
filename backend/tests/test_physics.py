@@ -1,10 +1,14 @@
 """Tests for the shared physics module — jump height, collision, gravity."""
+import numpy as np
+
 from src.physics import (
     TILE_SIZE, PhysicsState, step_physics, half_height,
 )
 
-# Ground is a solid row at row 10 (y = 320 px).  Everything below is solid.
 GROUND_ROW = 10
+
+A_IDLE = np.array([0, 0, 0, 0, 0], dtype=np.int64)
+A_JUMP = np.array([0, 1, 0, 0, 0], dtype=np.int64)
 
 
 def _ground_is_solid(row: int, col: int) -> bool:
@@ -24,8 +28,8 @@ def _simulate_jump(hold_jump: bool, form: str = "small", max_ticks: int = 300):
     st = _place_on_ground(form)
     ground_y = st.y
 
-    action_jump = 3        # jump only (no left/right)
-    action_idle = 0
+    action_jump = A_JUMP
+    action_idle = A_IDLE
 
     peak_y = st.y
     for tick in range(max_ticks):
@@ -86,7 +90,7 @@ def test_gravity_pulls_down():
     hh = half_height("small")
     st = PhysicsState(x=200.0, y=GROUND_ROW * TILE_SIZE - hh - 100, on_ground=False)
     for _ in range(120):
-        step_physics(st, 0, _ground_is_solid)
+        step_physics(st, A_IDLE, _ground_is_solid)
         if st.on_ground:
             break
     assert st.on_ground, "Mario never reached the ground"
@@ -97,6 +101,6 @@ def test_mario_stays_on_ground():
     st = _place_on_ground()
     initial_y = st.y
     for _ in range(60):
-        step_physics(st, 0, _ground_is_solid)
+        step_physics(st, A_IDLE, _ground_is_solid)
     assert st.on_ground, "Mario left the ground while standing still"
     assert abs(st.y - initial_y) < 1.0, "Mario's y drifted while standing"

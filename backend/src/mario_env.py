@@ -22,7 +22,7 @@ from .tilemap import (
 from .physics import (
     TILE_SIZE, MAP_HEIGHT, GRAVITY, WALK_MAX_SPEED, JUMP_STRENGTH,
     JUMP_HOLD_FORCE, JUMP_HOLD_WINDOW, GOOMBA_SPEED, SHELL_SPEED, DT,
-    ACTIONS as PHYSICS_ACTIONS,
+    ACTION_NVEC, NUM_ACTION_FACTORS, decode_action,
     SCORE_COIN, SCORE_ENEMY_STOMP, SCORE_ENEMY_FIRE, SCORE_ENEMY_STAR, SCORE_POWERUP, SCORE_BRICK_BREAK,
     TIMER_INITIAL, TIMER_DECREMENT_PER_SEC, LIVES_INITIAL,
     STAR_DURATION,
@@ -45,8 +45,10 @@ GRID_SIZE = 2 * GRID_RADIUS + 1
 # grid + [vx, vy, on_ground, form_small, form_super, form_fire,
 #         nearest_coin_dx, nearest_coin_dy, nearest_enemy_dx, nearest_enemy_dy, gap_ahead,
 #         stagnation, is_sprinting, is_crouching, skidding, can_fire,
-#         timer_normalized, lives_normalized, prev_action_normalized, fire_cooldown_remaining_norm]
-EXTRA_OBS_DIM = 20
+#         timer_normalized, lives_normalized,
+#         prev_direction, prev_jump, prev_sprint, prev_crouch, prev_fire,
+#         fire_cooldown_remaining_norm]
+EXTRA_OBS_DIM = 24
 OBS_DIM = GRID_SIZE * GRID_SIZE + EXTRA_OBS_DIM
 
 LIVES_CAP_FOR_OBS = 5  # min(lives, 5) / 5 for lives_normalized
@@ -91,15 +93,13 @@ class MarioEnv(gym.Env):
 
     metadata = {"render_modes": []}
 
-    ACTIONS = PHYSICS_ACTIONS
-
     def __init__(self, seed: Optional[int] = None,
                  reward_config: Optional[dict[str, float]] = None):
         super().__init__()
 
         self._rc = {**DEFAULT_REWARD_CONFIG, **(reward_config or {})}
 
-        self.action_space = spaces.Discrete(26)
+        self.action_space = spaces.MultiDiscrete(ACTION_NVEC)
         self.observation_space = spaces.Box(
             low=-1.0, high=1.0, shape=(OBS_DIM,), dtype=np.float32
         )
@@ -145,7 +145,7 @@ class MarioEnv(gym.Env):
         self._hidden_coin_hits: dict[Tuple[int, int], int] = {}
         self._flagpole_triggered = False
         self._flagpole_score_this_step: Optional[int] = None
-        self._prev_action = 0
+        self._prev_action = np.zeros(NUM_ACTION_FACTORS, dtype=np.int64)
 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
@@ -192,7 +192,7 @@ class MarioEnv(gym.Env):
         self._max_x = self._x
         self._steps = 0
         self._steps_since_progress = 0
-        self._prev_action = 0
+        self._prev_action = np.zeros(NUM_ACTION_FACTORS, dtype=np.int64)
 
         if options and "difficulty" in options:
             self.set_difficulty(float(options["difficulty"]))
@@ -202,7 +202,8 @@ class MarioEnv(gym.Env):
         """Curriculum hook: controls density of hazards/rewards."""
         self._difficulty = float(np.clip(difficulty, 0.0, 1.0))
 
-    def step(self, action: int):
+    def step(self, action):
+        action = np.asarray(action, dtype=np.int64)
         prev_x = self._x
         prev_coins = self._coins_collected
 
@@ -245,8 +246,7 @@ class MarioEnv(gym.Env):
 
         # --- Fire cooldown ---
         self._fire_cooldown_remaining = max(0.0, self._fire_cooldown_remaining - DT)
-        fire_pressed = action >= 13
-        base = action % 13
+        fire_pressed = bool(action[4])
         crouching = phys_state.crouching
         fire_kill_reward = 0.0
         if fire_pressed and self._form == "fire" and not crouching and self._fire_cooldown_remaining <= 0:
@@ -561,7 +561,7 @@ class MarioEnv(gym.Env):
         truncated = self._steps >= max_ep_steps or no_progress_truncated
 
         obs = self._get_obs()
-        self._prev_action = action
+        self._prev_action = action.copy()
         info = {
             "coins": self._coins_collected,
             "score": self._score,
@@ -1023,10 +1023,13 @@ class MarioEnv(gym.Env):
             self._form == "fire" and self._fire_cooldown_remaining <= 0 and not self._crouching
         ) else 0.0
 
-        n_actions = self.action_space.n
         timer_normalized = float(np.clip(self._timer / TIMER_INITIAL, 0.0, 1.0))
         lives_normalized = min(self._lives, LIVES_CAP_FOR_OBS) / LIVES_CAP_FOR_OBS
-        prev_action_normalized = self._prev_action / max(1, n_actions - 1)
+        prev_dir_norm = float(self._prev_action[0]) / 2.0
+        prev_jump = float(self._prev_action[1])
+        prev_sprint = float(self._prev_action[2])
+        prev_crouch = float(self._prev_action[3])
+        prev_fire = float(self._prev_action[4])
         fire_cooldown_remaining_norm = float(np.clip(
             self._fire_cooldown_remaining / FIRE_COOLDOWN_SEC, 0.0, 1.0
         ))
@@ -1043,7 +1046,7 @@ class MarioEnv(gym.Env):
                 can_fire,
                 timer_normalized,
                 lives_normalized,
-                prev_action_normalized,
+                prev_dir_norm, prev_jump, prev_sprint, prev_crouch, prev_fire,
                 fire_cooldown_remaining_norm,
             ],
             dtype=np.float32

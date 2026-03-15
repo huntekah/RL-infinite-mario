@@ -1,10 +1,16 @@
 """Tests for Phase 5: Enemy behaviors, Koopa/shell, Piranha, combo, stomp rebound."""
+import numpy as np
 import pytest
 from src.tilemap import TILE_KOOPA, TILE_PIRANHA, TILE_GOOMBA, TILE_BULLET_BILL, TILE_MAX_ID
 from src.physics import JUMP_STRENGTH, SHELL_SPEED
 from src.mario_env import MarioEnv, COMBO_SCORES
 from src.websocket_handlers import PhysicsSession
 from src.map_generator import MapGenerator
+
+A_IDLE  = np.array([0, 0, 0, 0, 0], dtype=np.int64)
+A_LEFT  = np.array([1, 0, 0, 0, 0], dtype=np.int64)
+A_RIGHT = np.array([2, 0, 0, 0, 0], dtype=np.int64)
+A_FIRE  = np.array([0, 0, 0, 0, 1], dtype=np.int64)
 
 
 def test_tile_constants():
@@ -61,7 +67,7 @@ def test_goomba_stomped():
     env._y = g["y"] - 15
     env._vy = 100
     env._on_ground = False
-    obs, reward, done, truncated, info = env.step(0)
+    obs, reward, done, truncated, info = env.step(A_IDLE)
     assert not g["alive"]
     assert env._vy < 0  # rebound upward (negative vy)
 
@@ -85,7 +91,7 @@ def test_goomba_side_contact_damages():
     env._koopas = []
     env._bullet_bills = []
     env._piranhas = []
-    obs, reward, done, truncated, info = env.step(0)
+    obs, reward, done, truncated, info = env.step(A_IDLE)
     assert done or env._form == "small"
 
 
@@ -124,7 +130,7 @@ def test_koopa_stomp_creates_shell():
     env._y = 285
     env._vy = 30
     env._on_ground = False
-    obs, reward, done, truncated, info = env.step(0)
+    obs, reward, done, truncated, info = env.step(A_IDLE)
     koopa = env._koopas[0]
     assert koopa.get("state") == "shell_idle"
     assert koopa["vx"] == 0
@@ -146,7 +152,7 @@ def test_shell_idle_safe_to_touch():
     env._x = 220.0
     env._y = 9 * 32 + 16
     env._vy = 0
-    obs, reward, done, truncated, info = env.step(2)
+    obs, reward, done, truncated, info = env.step(A_RIGHT)
     koopa = env._koopas[0]
     assert koopa.get("state") == "shell_moving"
     assert abs(koopa["vx"]) == SHELL_SPEED
@@ -168,7 +174,7 @@ def test_shell_kick_sets_moving():
     env._x = 180.0
     env._y = 9 * 32 + 16
     env._vy = 0
-    obs, reward, done, truncated, info = env.step(1)
+    obs, reward, done, truncated, info = env.step(A_LEFT)
     koopa = env._koopas[0]
     assert koopa.get("state") == "shell_moving"
     assert koopa["vx"] == -SHELL_SPEED
@@ -221,7 +227,7 @@ def test_shell_damages_mario():
     env._x = 220.0
     env._y = 9 * 32 + 16
     env._vy = 0
-    obs, reward, done, truncated, info = env.step(0)
+    obs, reward, done, truncated, info = env.step(A_IDLE)
     assert env._form == "small" or reward < 0
 
 
@@ -242,7 +248,7 @@ def test_stomp_moving_shell_stops_it():
     env._y = 285
     env._vy = 30
     env._on_ground = False
-    obs, reward, done, truncated, info = env.step(0)
+    obs, reward, done, truncated, info = env.step(A_IDLE)
     koopa = env._koopas[0]
     assert koopa.get("state") == "shell_idle"
     assert koopa["vx"] == 0
@@ -308,10 +314,10 @@ def test_combo_resets_on_ground():
     """Touching ground resets combo counter."""
     env = MarioEnv(seed=42)
     obs, _ = env.reset()
-    env.step(0)
+    env.step(A_IDLE)
     env._combo_count = 3
     env._on_ground = True
-    env.step(0)
+    env.step(A_IDLE)
     assert env._combo_count == 0
 
 
@@ -367,7 +373,7 @@ def test_bullet_bill_stompable():
     env._y = 7 * 32 - 5
     env._vy = 80
     env._on_ground = False
-    obs, reward, done, truncated, info = env.step(0)
+    obs, reward, done, truncated, info = env.step(A_IDLE)
     assert not env._bullet_bills[0].get("alive", True)
 
 
@@ -386,7 +392,7 @@ def test_bullet_bill_killed_by_fireball():
     env._x = 200.0
     env._y = 9 * 32 + 16
     env._vx = 0
-    obs, reward, done, truncated, info = env.step(13)
+    obs, reward, done, truncated, info = env.step(A_FIRE)
     assert not env._bullet_bills[0].get("alive", True)
 
 

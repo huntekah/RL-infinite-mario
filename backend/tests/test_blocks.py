@@ -1,4 +1,5 @@
 """Tests for block interactions: brick breaking, hidden blocks, brick items (Phase 4)."""
+import numpy as np
 import pytest
 
 from src.tilemap import (
@@ -8,6 +9,8 @@ from src.tilemap import (
 )
 from src.physics import TILE_SIZE
 from src.mario_env import MarioEnv
+
+A_JUMP = np.array([0, 1, 0, 0, 0], dtype=np.int64)
 
 
 def _place_mario_under_block(env: MarioEnv, block_row: int, block_col: int, form: str = "small"):
@@ -26,7 +29,7 @@ def test_super_mario_breaks_brick():
     row, col = 4, 10
     env._set_tile(row, col, TILE_BLOCK)
     _place_mario_under_block(env, row, col, form="super")
-    env.step(3)  # jump
+    env.step(A_JUMP)
     assert env._get_tile(row, col) == TILE_EMPTY
 
 
@@ -37,7 +40,7 @@ def test_fire_mario_breaks_brick():
     row, col = 4, 10
     env._set_tile(row, col, TILE_BLOCK)
     _place_mario_under_block(env, row, col, form="fire")
-    env.step(3)
+    env.step(A_JUMP)
     assert env._get_tile(row, col) == TILE_EMPTY
 
 
@@ -48,7 +51,7 @@ def test_small_mario_cannot_break_brick():
     row, col = 4, 10
     env._set_tile(row, col, TILE_BLOCK)
     _place_mario_under_block(env, row, col, form="small")
-    env.step(3)
+    env.step(A_JUMP)
     assert env._get_tile(row, col) == TILE_BLOCK
 
 
@@ -60,7 +63,7 @@ def test_brick_break_awards_score():
     env._set_tile(row, col, TILE_BLOCK)
     _place_mario_under_block(env, row, col, form="super")
     score_before = env._score
-    env.step(3)
+    env.step(A_JUMP)
     assert env._score == score_before + 50
 
 
@@ -81,7 +84,7 @@ def test_hidden_block_activates_on_head_hit():
     env._set_tile(row, col, TILE_HIDDEN_BLOCK)
     coins_before = env._coins_collected
     _place_mario_under_block(env, row, col, form="small")
-    env.step(3)
+    env.step(A_JUMP)
     assert env._get_tile(row, col) == TILE_QUESTION_USED
     assert env._coins_collected == coins_before + 1
 
@@ -93,7 +96,7 @@ def test_hidden_block_becomes_solid_after_activation():
     row, col = 4, 10
     env._set_tile(row, col, TILE_HIDDEN_BLOCK)
     _place_mario_under_block(env, row, col, form="small")
-    env.step(3)
+    env.step(A_JUMP)
     assert env._get_tile(row, col) == TILE_QUESTION_USED
     assert env._is_solid(row, col)
 
@@ -106,7 +109,7 @@ def test_brick_coin_releases_coin():
     env._set_tile(row, col, TILE_BRICK_COIN)
     coins_before = env._coins_collected
     _place_mario_under_block(env, row, col, form="small")
-    env.step(3)
+    env.step(A_JUMP)
     assert env._get_tile(row, col) == TILE_QUESTION_USED
     assert env._coins_collected == coins_before + 1
 
@@ -118,7 +121,7 @@ def test_brick_1up_releases_1up():
     row, col = 4, 10
     env._set_tile(row, col, TILE_BRICK_1UP)
     _place_mario_under_block(env, row, col, form="small")
-    env.step(3)
+    env.step(A_JUMP)
     assert env._get_tile(row, col) == TILE_QUESTION_USED
     assert any(p["type"] == "1up" for p in env._powerups)
 
@@ -130,7 +133,7 @@ def test_brick_with_item_not_destroyed():
     row, col = 4, 10
     env._set_tile(row, col, TILE_BRICK_1UP)
     _place_mario_under_block(env, row, col, form="super")
-    env.step(3)
+    env.step(A_JUMP)
     # Brick with 1-UP becomes QUESTION_USED, not EMPTY
     assert env._get_tile(row, col) == TILE_QUESTION_USED
     assert any(p["type"] == "1up" for p in env._powerups)
@@ -144,7 +147,7 @@ def test_question_block_single_coin():
     env._set_tile(row, col, TILE_QUESTION)
     coins_before = env._coins_collected
     _place_mario_under_block(env, row, col, form="small")
-    env.step(3)
+    env.step(A_JUMP)
     assert env._get_tile(row, col) == TILE_QUESTION_USED
     assert env._coins_collected == coins_before + 1
 
@@ -157,7 +160,7 @@ def test_question_block_multi_coins():
     env._set_tile(row, col, TILE_QUESTION_MULTI)
     coins_before = env._coins_collected
     _place_mario_under_block(env, row, col, form="small")
-    env.step(3)
+    env.step(A_JUMP)
     assert env._coins_collected >= coins_before + 1
     assert env._get_tile(row, col) == TILE_QUESTION_USED
 
@@ -169,7 +172,7 @@ def test_question_power_gives_mushroom_when_small():
     row, col = 4, 10
     env._set_tile(row, col, TILE_QUESTION_POWER)
     _place_mario_under_block(env, row, col, form="small")
-    env.step(3)
+    env.step(A_JUMP)
     assert env._get_tile(row, col) == TILE_QUESTION_USED
     assert any(p["type"] in ("mushroom", "flower", "starman") for p in env._powerups)
 
@@ -181,7 +184,7 @@ def test_question_power_gives_flower_when_super():
     row, col = 4, 10
     env._set_tile(row, col, TILE_QUESTION_POWER)
     _place_mario_under_block(env, row, col, form="super")
-    env.step(3)
+    env.step(A_JUMP)
     assert env._get_tile(row, col) == TILE_QUESTION_USED
     assert any(p["type"] in ("mushroom", "flower", "starman") for p in env._powerups)
 
@@ -195,7 +198,7 @@ def test_bump_kills_enemy_on_top():
     row, col = 4, 10
     env._set_tile(row, col, TILE_BLOCK)
     _place_mario_under_block(env, row, col, form="small")
-    env.step(3)
+    env.step(A_JUMP)
     assert env._get_tile(row, col) == TILE_BLOCK  # brick unchanged
     # No exception and brick still there
     assert env._is_solid(row, col)
