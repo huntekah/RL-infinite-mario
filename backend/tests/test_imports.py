@@ -13,7 +13,7 @@ def test_tilemap_imports():
 
 
 def test_websocket_handlers_imports():
-    """websocket_handlers.py must import numpy and List."""
+    """websocket_handlers.py must import numpy or mlx (for array type hints / conversion) and List."""
     import inspect
     from src import websocket_handlers
 
@@ -32,8 +32,8 @@ def test_websocket_handlers_imports():
                 for alias in node.names:
                     imported_names.add(alias.name)
 
-    assert 'numpy' in imported_names or 'np' in imported_names, (
-        "websocket_handlers.py missing numpy import for np.ndarray type hint"
+    assert 'numpy' in imported_names or 'np' in imported_names or 'mlx' in imported_names, (
+        "websocket_handlers.py missing numpy or mlx import for array type hints / conversion"
     )
     assert 'List' in imported_names, (
         "websocket_handlers.py missing List import for InputHandler.validate_action"

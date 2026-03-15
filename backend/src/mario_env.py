@@ -6,6 +6,7 @@ Marios via SB3's SubprocVecEnv.
 """
 import gymnasium as gym
 import numpy as np
+import mlx.core as mx
 from gymnasium import spaces
 from typing import Optional, Tuple
 
@@ -145,7 +146,7 @@ class MarioEnv(gym.Env):
         self._hidden_coin_hits: dict[Tuple[int, int], int] = {}
         self._flagpole_triggered = False
         self._flagpole_score_this_step: Optional[int] = None
-        self._prev_action = np.zeros(NUM_ACTION_FACTORS, dtype=np.int64)
+        self._prev_action = mx.zeros((NUM_ACTION_FACTORS,), dtype=mx.int64)
 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
@@ -192,7 +193,7 @@ class MarioEnv(gym.Env):
         self._max_x = self._x
         self._steps = 0
         self._steps_since_progress = 0
-        self._prev_action = np.zeros(NUM_ACTION_FACTORS, dtype=np.int64)
+        self._prev_action = mx.zeros((NUM_ACTION_FACTORS,), dtype=mx.int64)
 
         if options and "difficulty" in options:
             self.set_difficulty(float(options["difficulty"]))
@@ -200,10 +201,10 @@ class MarioEnv(gym.Env):
 
     def set_difficulty(self, difficulty: float):
         """Curriculum hook: controls density of hazards/rewards."""
-        self._difficulty = float(np.clip(difficulty, 0.0, 1.0))
+        self._difficulty = float(mx.clip(mx.array(difficulty), 0.0, 1.0).item())
 
     def step(self, action):
-        action = np.asarray(action, dtype=np.int64)
+        action = mx.array(action, dtype=mx.int64)
         prev_x = self._x
         prev_coins = self._coins_collected
 
@@ -561,7 +562,7 @@ class MarioEnv(gym.Env):
         truncated = self._steps >= max_ep_steps or no_progress_truncated
 
         obs = self._get_obs()
-        self._prev_action = action.copy()
+        self._prev_action = action
         info = {
             "coins": self._coins_collected,
             "score": self._score,
@@ -703,7 +704,7 @@ class MarioEnv(gym.Env):
         if best is None:
             return 1.0, 1.0
         _, dc, dr = best
-        return float(np.clip(dc / max_radius, -1.0, 1.0)), float(np.clip(dr / max_radius, -1.0, 1.0))
+        return float(mx.clip(mx.array(dc / max_radius), -1.0, 1.0).item()), float(mx.clip(mx.array(dr / max_radius), -1.0, 1.0).item())
 
     def _nearest_enemy_delta(self, max_radius: int = 8) -> Tuple[float, float]:
         candidates: list[tuple[float, float, float]] = []
@@ -731,14 +732,14 @@ class MarioEnv(gym.Env):
             return 1.0, 1.0
         best = min(candidates, key=lambda t: t[0])
         _, dc, dr = best
-        return float(np.clip(dc / max_radius, -1.0, 1.0)), float(np.clip(dr / max_radius, -1.0, 1.0))
+        return float(mx.clip(mx.array(dc / max_radius), -1.0, 1.0).item()), float(mx.clip(mx.array(dr / max_radius), -1.0, 1.0).item())
 
     def _gap_ahead_signal(self) -> float:
         """Normalized danger signal of near future gap depth."""
         col = int((self._x + 2.0 * TILE_SIZE) // TILE_SIZE)
         ground = self._get_ground_at_col(col)
         gap_depth = max(0, ground - 10)
-        return float(np.clip(gap_depth / 4.0, 0.0, 1.0))
+        return float(mx.clip(mx.array(gap_depth / 4.0), 0.0, 1.0).item())
 
     def _update_goombas(self):
         cull_dist = TILES_PER_CHUNK * TILE_SIZE * 4
@@ -997,7 +998,7 @@ class MarioEnv(gym.Env):
         center_col = int(self._x // TILE_SIZE)
         center_row = int(self._y // TILE_SIZE)
 
-        grid = np.zeros((GRID_SIZE, GRID_SIZE), dtype=np.float32)
+        grid_list = [[0.0] * GRID_SIZE for _ in range(GRID_SIZE)]
         for dr in range(-GRID_RADIUS, GRID_RADIUS + 1):
             for dc in range(-GRID_RADIUS, GRID_RADIUS + 1):
                 r = center_row + dr
@@ -1005,10 +1006,11 @@ class MarioEnv(gym.Env):
                 tile = self._get_tile(r, c)
                 if tile == TILE_COIN and (r, c) in self._collected_coin_positions:
                     tile = TILE_EMPTY
-                grid[dr + GRID_RADIUS, dc + GRID_RADIUS] = tile / float(TILE_MAX_ID)
+                grid_list[dr + GRID_RADIUS][dc + GRID_RADIUS] = tile / float(TILE_MAX_ID)
+        grid = mx.array(grid_list, dtype=mx.float32)
 
-        norm_vx = np.clip(self._vx / WALK_MAX_SPEED, -1.0, 1.0)
-        norm_vy = np.clip(self._vy / 600.0, -1.0, 1.0)
+        norm_vx = float(mx.clip(mx.array(self._vx / WALK_MAX_SPEED), -1.0, 1.0).item())
+        norm_vy = float(mx.clip(mx.array(self._vy / 600.0), -1.0, 1.0).item())
         form_small = 1.0 if self._form == "small" else 0.0
         form_super = 1.0 if self._form == "super" else 0.0
         form_fire = 1.0 if self._form == "fire" else 0.0
@@ -1016,25 +1018,25 @@ class MarioEnv(gym.Env):
         enemy_dx, enemy_dy = self._nearest_enemy_delta()
         gap_ahead = self._gap_ahead_signal()
 
-        stagnation = float(np.clip(
-            self._steps_since_progress / self._rc["no_progress_limit"], 0.0, 1.0
-        ))
+        stagnation = float(mx.clip(
+            mx.array(self._steps_since_progress / self._rc["no_progress_limit"]), 0.0, 1.0
+        ).item())
         can_fire = 1.0 if (
             self._form == "fire" and self._fire_cooldown_remaining <= 0 and not self._crouching
         ) else 0.0
 
-        timer_normalized = float(np.clip(self._timer / TIMER_INITIAL, 0.0, 1.0))
+        timer_normalized = float(mx.clip(mx.array(self._timer / TIMER_INITIAL), 0.0, 1.0).item())
         lives_normalized = min(self._lives, LIVES_CAP_FOR_OBS) / LIVES_CAP_FOR_OBS
-        prev_dir_norm = float(self._prev_action[0]) / 2.0
-        prev_jump = float(self._prev_action[1])
-        prev_sprint = float(self._prev_action[2])
-        prev_crouch = float(self._prev_action[3])
-        prev_fire = float(self._prev_action[4])
-        fire_cooldown_remaining_norm = float(np.clip(
-            self._fire_cooldown_remaining / FIRE_COOLDOWN_SEC, 0.0, 1.0
-        ))
+        prev_dir_norm = float(self._prev_action[0].item()) / 2.0
+        prev_jump = float(self._prev_action[1].item())
+        prev_sprint = float(self._prev_action[2].item())
+        prev_crouch = float(self._prev_action[3].item())
+        prev_fire = float(self._prev_action[4].item())
+        fire_cooldown_remaining_norm = float(mx.clip(
+            mx.array(self._fire_cooldown_remaining / FIRE_COOLDOWN_SEC), 0.0, 1.0
+        ).item())
 
-        extra = np.array(
+        extra = mx.array(
             [
                 norm_vx, norm_vy, 1.0 if self._on_ground else 0.0,
                 form_small, form_super, form_fire,
@@ -1049,6 +1051,7 @@ class MarioEnv(gym.Env):
                 prev_dir_norm, prev_jump, prev_sprint, prev_crouch, prev_fire,
                 fire_cooldown_remaining_norm,
             ],
-            dtype=np.float32
+            dtype=mx.float32
         )
-        return np.concatenate([grid.flatten(), extra]).astype(np.float32)
+        obs = mx.concatenate([mx.reshape(grid, (-1,)), extra])
+        return np.array(obs, dtype=np.float32)

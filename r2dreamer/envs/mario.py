@@ -59,8 +59,9 @@ class MarioR2Dreamer(gym.Env):
     def step(self, action):
         obs_flat, reward, terminated, truncated, info = self._env.step(action)
         done = terminated or truncated
+        obs_flat = np.asarray(obs_flat, dtype=np.float32)
         obs = {
-            "state": obs_flat.astype(np.float32),
+            "state": obs_flat,
             "is_first": False,
             "is_last": done,
             "is_terminal": terminated,
@@ -70,8 +71,9 @@ class MarioR2Dreamer(gym.Env):
     def reset(self):
         obs_flat, _info = self._env.reset(seed=self._seed)
         self._seed += 1
+        obs_flat = np.asarray(obs_flat, dtype=np.float32)
         obs = {
-            "state": obs_flat.astype(np.float32),
+            "state": obs_flat,
             "is_first": True,
             "is_last": False,
             "is_terminal": False,

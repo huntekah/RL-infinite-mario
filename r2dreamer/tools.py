@@ -8,6 +8,11 @@ import time
 import numpy as np
 import torch
 from torch import nn
+
+try:
+    import mlx.core as _mlx
+except ImportError:
+    _mlx = None
 from torch.nn import init as nn_init
 from torch.utils.tensorboard import SummaryWriter
 
@@ -62,6 +67,8 @@ def setup_console_log(logdir, filename="console.log"):
 
 
 def to_np(x):
+    if _mlx is not None and isinstance(x, _mlx.array):
+        return np.array(x)
     return x.detach().cpu().float().numpy()
 
 
@@ -287,6 +294,8 @@ def set_seed_everywhere(seed):
         torch.cuda.manual_seed_all(seed)
     np.random.seed(seed)
     random.seed(seed)
+    if _mlx is not None:
+        _mlx.random.seed(seed)
 
 
 def enable_deterministic_run():

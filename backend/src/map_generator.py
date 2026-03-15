@@ -1,7 +1,10 @@
 """Procedural map generation using various techniques."""
+import math
 import random
 from dataclasses import dataclass
 from typing import List, Tuple, Optional
+
+import mlx.core as mx
 import numpy as np
 
 from .tilemap import (
@@ -125,11 +128,12 @@ class MapGenerator:
         freq1 = 0.5 / TILES_PER_CHUNK
         freq2 = 0.2 / TILES_PER_CHUNK
         phase = (chunk_id * TILES_PER_CHUNK + col) / TILES_PER_CHUNK
+        p = mx.array(phase)
 
-        hill = (np.sin(phase * freq1 * 2 * np.pi) +
-                np.sin(phase * freq2 * 2 * np.pi)) * 1.5
+        hill = (mx.sin(p * freq1 * 2 * math.pi) +
+                mx.sin(p * freq2 * 2 * math.pi)) * 1.5
 
-        return max(1, min(self.CHUNK_HEIGHT - 1, base + int(hill)))
+        return max(1, min(self.CHUNK_HEIGHT - 1, base + int(hill.item())))
 
     BRICK_1UP_CHANCE = 0.05   # ~5% of bricks contain a hidden 1-UP mushroom
     BRICK_COIN_CHANCE = 0.10  # ~10% of bricks contain a coin
@@ -318,9 +322,8 @@ class RLMapGenerator:
         height = chunk.height
         width = chunk.width
 
-        # Create observation grid
-        obs_grid = np.zeros((GRID_SIZE, GRID_SIZE), dtype=np.float32)
-
+        # Create observation grid (build as list then MLX, return NumPy at boundary)
+        grid_list = [[0.0] * (2 * radius + 1) for _ in range(2 * radius + 1)]
         for row_offset in range(-radius, radius + 1):
             for col_offset in range(-radius, radius + 1):
                 tile_row = center_row + row_offset
@@ -328,9 +331,10 @@ class RLMapGenerator:
 
                 if 0 <= tile_row < height and 0 <= tile_col < width:
                     tile_id = chunk.tiles[tile_row][tile_col]
-                    obs_grid[row_offset + radius, col_offset + radius] = tile_id
+                    grid_list[row_offset + radius][col_offset + radius] = float(tile_id)
 
-        return obs_grid
+        obs_grid = mx.array(grid_list, dtype=mx.float32)
+        return np.array(obs_grid)
 
     def generate_solvability_check(self, chunks: List[ChunkData],
                                    max_jump_distance: int = 5) -> Tuple[bool, str]:

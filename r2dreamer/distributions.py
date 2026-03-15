@@ -19,7 +19,10 @@ class OneHotDist(torchd.one_hot_categorical.OneHotCategorical):
         probs = F.softmax(to_f32(logits), dim=-1)
         uniform = unimix_ratio / probs.shape[-1]
         probs = probs * (1.0 - unimix_ratio) + torch.ones_like(probs, dtype=torch.float32) * uniform
+        # Clamp to avoid log(0) = -inf (Categorical requires finite logits; can occur on MPS)
+        probs = probs.clamp(min=1e-8)
         logits = torch.log(probs)
+        logits = torch.nan_to_num(logits, nan=0.0, posinf=0.0, neginf=-1e2)
         super().__init__(logits=logits)
 
     @property
@@ -236,7 +239,8 @@ def multi_onehot(mean, unimix_ratio, shape, **kwargs):
 
 
 def binary(logits, **kwargs):
-    return torchd.independent.Independent(torchd.bernoulli.Bernoulli(logits=to_f32(logits)), 1)
+    logits = torch.nan_to_num(to_f32(logits), nan=0.0, posinf=1e2, neginf=-1e2)
+    return torchd.independent.Independent(torchd.bernoulli.Bernoulli(logits=logits), 1)
 
 
 def symexp_twohot(logits, bin_num, **kwargs):

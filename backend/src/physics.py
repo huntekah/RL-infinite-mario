@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Callable, Sequence, Tuple, Union
 
 import numpy as np
+import mlx.core as mx
 
 TILE_SIZE = 32
 MAP_HEIGHT = 15
@@ -55,11 +56,12 @@ HALF_H_BIG = 0.68
 ACTION_NVEC = [3, 2, 2, 2, 2]
 NUM_ACTION_FACTORS = len(ACTION_NVEC)
 
-ActionArray = Union[np.ndarray, Sequence[int]]
+ActionArray = Union[mx.array, np.ndarray, Sequence[int]]
 
 
 def decode_action(action: ActionArray) -> Tuple[bool, bool, bool, bool, bool, bool]:
     """Convert a 5-element factored action into (left, right, jump, sprint, crouch, fire)."""
+    action = np.asarray(action)
     direction = int(action[0])
     left = direction == 1
     right = direction == 2

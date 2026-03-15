@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any, Optional, List
 
+import mlx.core as mx
 import numpy as np
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -211,6 +212,7 @@ def dreamer_predict(agent, obs: np.ndarray, session_id: str) -> np.ndarray:
     import torch
     from tensordict import TensorDict
 
+    obs = np.asarray(obs)
     is_first = session_id not in _dreamer_states
     if is_first:
         state = agent.get_initial_state(1)
@@ -247,6 +249,7 @@ def dreamer_reset_state(session_id: str):
 
 
 def normalize_obs_for_policy(obs: np.ndarray) -> np.ndarray:
+    obs = np.asarray(obs)
     if _vecnorm is None:
         return obs
     batched = obs.reshape(1, -1)
@@ -272,13 +275,14 @@ def build_obs(mario_x: float, mario_y: float, mario_vx: float = 0.0, mario_vy: f
     tile_size = 32
     center_col = int(mario_x // tile_size)
     center_row = int(mario_y // tile_size)
+    prev_action = np.asarray(prev_action) if prev_action is not None else np.zeros(NUM_ACTION_FACTORS, dtype=np.int64)
 
     map_gen = get_map_generator_for_seed(map_seed)
     nearby_chunks = {}
     for cid in range(max(0, center_col // TILES_PER_CHUNK - 1), center_col // TILES_PER_CHUNK + 2):
         nearby_chunks[cid] = map_gen.generate_chunk(cid)
 
-    grid = np.full((grid_size, grid_size), TILE_EMPTY / float(TILE_MAX_ID), dtype=np.float32)
+    grid_list = [[TILE_EMPTY / float(TILE_MAX_ID)] * grid_size for _ in range(grid_size)]
     for dr in range(-grid_radius, grid_radius + 1):
         for dc in range(-grid_radius, grid_radius + 1):
             r = center_row + dr
@@ -289,7 +293,9 @@ def build_obs(mario_x: float, mario_y: float, mario_vx: float = 0.0, mario_vy: f
             lc = c % TILES_PER_CHUNK
             ch = nearby_chunks.get(cid)
             if ch and r < ch.height and lc < ch.width:
-                grid[dr + grid_radius, dc + grid_radius] = ch.tiles[r][lc] / float(TILE_MAX_ID)
+                grid_list[dr + grid_radius][dc + grid_radius] = ch.tiles[r][lc] / float(TILE_MAX_ID)
+    grid = mx.array(grid_list, dtype=mx.float32)
+
     # Derive nearest feature deltas and local gap signal.
     nearest_coin = (1.0, 1.0, 999)
     nearest_enemy = (1.0, 1.0, 999)
@@ -307,9 +313,9 @@ def build_obs(mario_x: float, mario_y: float, mario_vx: float = 0.0, mario_vy: f
             tile = ch.tiles[r][lc]
             manhattan = abs(dr) + abs(dc)
             if tile == 9 and manhattan < nearest_coin[2]:
-                nearest_coin = (np.clip(dc / 8.0, -1.0, 1.0), np.clip(dr / 8.0, -1.0, 1.0), manhattan)
+                nearest_coin = (float(mx.clip(mx.array(dc / 8.0), -1.0, 1.0).item()), float(mx.clip(mx.array(dr / 8.0), -1.0, 1.0).item()), manhattan)
             if tile in (TILE_GOOMBA, TILE_BULLET_BILL, TILE_KOOPA) and manhattan < nearest_enemy[2]:
-                nearest_enemy = (np.clip(dc / 8.0, -1.0, 1.0), np.clip(dr / 8.0, -1.0, 1.0), manhattan)
+                nearest_enemy = (float(mx.clip(mx.array(dc / 8.0), -1.0, 1.0).item()), float(mx.clip(mx.array(dr / 8.0), -1.0, 1.0).item()), manhattan)
 
     ahead_col = int((mario_x + 2 * tile_size) // tile_size)
     ahead_ground_row = 14
@@ -320,17 +326,15 @@ def build_obs(mario_x: float, mario_y: float, mario_vx: float = 0.0, mario_vy: f
         if ch and r < ch.height and lc < ch.width and ch.tiles[r][lc] in {1, 2, 3, 4, 5, 6, 10, 11, 12}:
             ahead_ground_row = r
             break
-    gap_ahead = float(np.clip(max(0, ahead_ground_row - 10) / 4.0, 0.0, 1.0))
+    gap_ahead = float(mx.clip(mx.array(max(0, ahead_ground_row - 10) / 4.0), 0.0, 1.0).item())
 
     form_small = 1.0 if mario_form == "small" else 0.0
     form_super = 1.0 if mario_form == "super" else 0.0
     form_fire = 1.0 if mario_form == "fire" else 0.0
 
-    if prev_action is None:
-        prev_action = np.zeros(NUM_ACTION_FACTORS, dtype=np.int64)
-    extra = np.array([
-        np.clip(mario_vx / 185.0, -1.0, 1.0),
-        np.clip(mario_vy / 600.0, -1.0, 1.0),
+    extra = mx.array([
+        float(mx.clip(mx.array(mario_vx / 185.0), -1.0, 1.0).item()),
+        float(mx.clip(mx.array(mario_vy / 600.0), -1.0, 1.0).item()),
         1.0 if on_ground else 0.0,
         form_small,
         form_super,
@@ -345,17 +349,18 @@ def build_obs(mario_x: float, mario_y: float, mario_vx: float = 0.0, mario_vy: f
         float(is_crouching),
         float(skidding),
         float(can_fire),
-        float(np.clip(timer_normalized, 0.0, 1.0)),
-        float(np.clip(lives_normalized, 0.0, 1.0)),
+        float(mx.clip(mx.array(timer_normalized), 0.0, 1.0).item()),
+        float(mx.clip(mx.array(lives_normalized), 0.0, 1.0).item()),
         float(prev_action[0]) / 2.0,
         float(prev_action[1]),
         float(prev_action[2]),
         float(prev_action[3]),
         float(prev_action[4]),
-        float(np.clip(fire_cooldown_remaining_norm, 0.0, 1.0)),
-    ], dtype=np.float32)
+        float(mx.clip(mx.array(fire_cooldown_remaining_norm), 0.0, 1.0).item()),
+    ], dtype=mx.float32)
 
-    return np.concatenate([grid.flatten(), extra]).astype(np.float32)
+    obs = mx.concatenate([mx.reshape(grid, (-1,)), extra])
+    return np.array(obs, dtype=np.float32)
 
 
 @app.get("/")
