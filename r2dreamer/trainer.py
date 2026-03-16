@@ -134,7 +134,7 @@ class OnlineTrainer:
                 if save_checkpoint_fn is not None and eval_score is not None:
                     if eval_score > best_eval_score:
                         best_eval_score = eval_score
-                        save_checkpoint_fn(agent, self.logdir / "best.pt", is_best=True)
+                        save_checkpoint_fn(agent, self.logdir / "best.pt", is_best=True, step=step, optim_step=update_count)
                         print(f"  New best eval score {eval_score:.1f} -> saved best.pt", flush=True)
             # Periodic latest checkpoint for resumption
             if (
@@ -142,7 +142,7 @@ class OnlineTrainer:
                 and checkpoint_every > 0
                 and step >= last_checkpoint_step + checkpoint_every
             ):
-                save_checkpoint_fn(agent, self.logdir / "latest.pt", is_best=False)
+                save_checkpoint_fn(agent, self.logdir / "latest.pt", is_best=False, step=step, optim_step=update_count)
                 print(f"  Checkpoint at step {step} -> saved latest.pt", flush=True)
                 last_checkpoint_step = step
             # Save metrics

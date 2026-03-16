@@ -628,7 +628,19 @@ Action distribution: {}</div>
                 if (data.status === 'loaded') {
                     stats.textContent = `${data.model || 'Model'} loaded! Enable Auto Mode to watch the AI play.`;
                     const aiEl = document.getElementById('ai-model-display');
-                    if (aiEl) aiEl.textContent = `model: ${data.model || 'unknown'}`;
+                    if (aiEl) {
+                        let text = `model: ${data.model || 'unknown'}`;
+                        const variant = data.ai_model_variant;
+                        const step = data.ai_model_step;
+                        const parts = [];
+                        if (variant) parts.push(variant);
+                        if (step != null && step !== '') {
+                            const stepStr = step >= 1000 ? ((step/1000) % 1 === 0 ? (step/1000) + 'k' : (step/1000).toFixed(1) + 'k') : String(step);
+                            parts.push(stepStr + ' steps');
+                        }
+                        if (parts.length) text += ' (' + parts.join(', ') + ')';
+                        aiEl.textContent = text;
+                    }
                 } else {
                     stats.textContent = 'No trained model found. Train first.';
                 }

@@ -130,6 +130,8 @@ def main():
     print(f"Device: {device}  Model: {model_size}")
     print(f"Steps: {args.steps:,}  Envs: {args.envs}  Batch: {args.batch_size}x{args.batch_length}")
     print(f"Eval every: {args.eval_every}  Checkpoint (latest) every: {args.checkpoint_every}")
+    if str(device) == "mps":
+        print("  (MPS: if you see train/* nan and LR 0.0, try --device cpu for stability)")
 
     replay_buffer = Buffer(buf_config)
 
@@ -158,6 +160,12 @@ def main():
                 print("  Restored optimizer state")
             except Exception:
                 print("  Could not restore optimizer state (architecture changed), using fresh optimizer")
+        if ckpt and ckpt.get("optim_step") is not None:
+            try:
+                agent._scheduler.load_state_dict({"last_epoch": ckpt["optim_step"]})
+                print(f"  Restored scheduler (optim_step={ckpt['optim_step']}), LR past warmup")
+            except Exception as e:
+                print(f"  Could not restore scheduler: {e}")
         if ckpt:
             print("  Agent weights loaded, continuing training")
     elif args.from_scratch:
@@ -165,11 +173,14 @@ def main():
     else:
         print("No checkpoint found, starting fresh")
 
-    def save_checkpoint(agent, path, is_best=False):
+    def save_checkpoint(agent, path, is_best=False, step=None, optim_step=None):
         items = {
             "agent_state_dict": agent.state_dict(),
             "optims_state_dict": tools.recursively_collect_optim_state_dict(agent),
             "model_config": saved_model_config,
+            "step": step,
+            "is_best": is_best,
+            "optim_step": optim_step,
         }
         torch.save(items, path)
 
@@ -184,7 +195,7 @@ def main():
     )
 
     print("Training complete! Saving final checkpoint...")
-    save_checkpoint(agent, logdir / "latest.pt", is_best=False)
+    save_checkpoint(agent, logdir / "latest.pt", is_best=False, step=args.steps)
     print(f"Saved to {logdir / 'latest.pt'}")
 
 

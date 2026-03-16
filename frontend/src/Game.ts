@@ -59,6 +59,15 @@ const COMBO_SCORES = [100, 200, 400, 800, 1000];
 // Jump velocity kept for stomp-bounce and death animations only
 const JUMP_VELOCITY = -Math.sqrt(2 * GRAVITY * TILE_SIZE * 2.2);
 
+/** Format training step count for display (e.g. 12500 -> "12.5k", 1000 -> "1k"). */
+function formatStepCount(step: number): string {
+    if (step >= 1000) {
+        const k = step / 1000;
+        return k % 1 === 0 ? `${k}k` : `${k.toFixed(1)}k`;
+    }
+    return String(step);
+}
+
 type MarioForm = 'small' | 'super' | 'fire';
 type PowerupType = 'mushroom' | 'flower' | 'starman' | '1up';
 type EnemyState = 'walk' | 'squashed' | 'dead' | 'shell_idle' | 'shell_moving';
@@ -618,7 +627,16 @@ export class Application extends Phaser.Scene {
 
                 if (data.ai_model) {
                     const el = document.getElementById('ai-model-display');
-                    if (el) el.textContent = `model: ${data.ai_model}`;
+                    if (el) {
+                        let text = `model: ${data.ai_model}`;
+                        const variant = (data as { ai_model_variant?: string }).ai_model_variant;
+                        const step = (data as { ai_model_step?: number | null }).ai_model_step;
+                        const parts: string[] = [];
+                        if (variant) parts.push(variant);
+                        if (step != null) parts.push(formatStepCount(step) + ' steps');
+                        if (parts.length) text += ` (${parts.join(', ')})`;
+                        el.textContent = text;
+                    }
                 }
 
                 // Authoritative physics and game state (comes in both modes)

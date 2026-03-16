@@ -35,6 +35,14 @@ class OneHotDist(torchd.one_hot_categorical.OneHotCategorical):
         # (..., K)
         return F.gumbel_softmax(self.logits, tau=temperature, hard=True, dim=-1)
 
+    def log_prob(self, value):
+        # MPS (and other backends) can leave values like 0.9999999/1e-7; round to exact one-hot
+        # so OneHotCategorical's support check passes.
+        value = to_f32(value)
+        idx = value.argmax(dim=-1)
+        value = F.one_hot(idx, value.shape[-1]).to(value.dtype)
+        return super().log_prob(value)
+
     def sample(self, **kwargs):
         raise NotImplementedError
 

@@ -55,6 +55,7 @@ _ppo_model = None
 _vecnorm = None
 _dreamer_agent = None
 _dreamer_states: dict[str, Any] = {}
+_dreamer_model_info: dict[str, Any] = {}  # variant ("best"|"latest"), step (int)
 _training_process: Optional[subprocess.Popen] = None
 
 _demo_states: list = []
@@ -100,25 +101,7 @@ class ActionResponse(BaseModel):
 
 
 def get_ppo_model():
-    global _ppo_model, _vecnorm
-    if _ppo_model is not None:
-        return _ppo_model
-    for path in [BEST_MODEL_PATH, MODEL_PATH]:
-        if path.exists():
-            try:
-                from stable_baselines3 import PPO
-                from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
-                from .mario_env import MarioEnv
-                _ppo_model = PPO.load(str(path), device="cpu")
-                if VECNORM_PATH.exists():
-                    base_env = DummyVecEnv([lambda: MarioEnv(seed=42)])
-                    _vecnorm = VecNormalize.load(str(VECNORM_PATH), base_env)
-                    _vecnorm.training = False
-                    _vecnorm.norm_reward = False
-                print(f"Loaded PPO model from {path}")
-                return _ppo_model
-            except Exception as e:
-                print(f"Failed to load model from {path}: {e}")
+    """PPO checkpoints disabled (obs space mismatch 133 vs 145). Use R2-Dreamer."""
     return None
 
 
@@ -148,6 +131,35 @@ def get_dreamer_obs_act_space():
     act_space = gym.spaces.Box(low=0, high=1, shape=nvec, dtype=np.float32)
     act_space.multi_discrete = True
     return obs_space, act_space
+
+
+def _force_config_device(cfg, device: str):
+    """Set every 'device' field in config to the given device string (avoids MPS in backend)."""
+    cfg.device = device
+    for key in ("rssm", "encoder", "decoder", "reward", "cont", "actor", "critic"):
+        node = getattr(cfg, key, None)
+        if node is not None and hasattr(node, "device"):
+            node.device = device
+        if key == "encoder" and node is not None:
+            mlp = getattr(node, "mlp", None)
+            if mlp is not None and hasattr(mlp, "device"):
+                mlp.device = device
+        if key == "decoder" and node is not None:
+            mlp = getattr(node, "mlp", None)
+            if mlp is not None and hasattr(mlp, "device"):
+                mlp.device = device
+
+
+def _dreamer_to_cpu(agent):
+    """Ensure Dreamer agent and all submodules use CPU for inference."""
+    import torch
+    agent = agent.cpu()
+    agent.device = torch.device("cpu")
+    if hasattr(agent, "rssm") and hasattr(agent.rssm, "_device"):
+        agent.rssm._device = torch.device("cpu")
+    if hasattr(agent, "return_ema"):
+        agent.return_ema.device = torch.device("cpu")
+    return agent
 
 
 def get_dreamer_model():
@@ -182,7 +194,9 @@ def get_dreamer_model():
                     f"No model_config in checkpoint and no Hydra config at {hydra_cfg_path}"
                 )
         cfg.compile = False
-        cfg.device = "cpu"
+        # Force all device fields to CPU so every submodule (RSSM, encoder, etc.) uses CPU.
+        # Checkpoints saved on MPS/cuda have resolved device in nested config.
+        _force_config_device(cfg, "cpu")
 
         # Saved configs may have actor.dist already flattened (Dreamer.__init__
         # mutates it from {cont, disc, multi_disc} -> the selected sub-dict).
@@ -194,8 +208,17 @@ def get_dreamer_model():
         agent = Dreamer(cfg, obs_space, act_space).to("cpu")
         agent.load_state_dict(ckpt["agent_state_dict"])
         agent.eval()
-        _dreamer_agent = agent
-        print(f"Loaded R2-Dreamer model from {ckpt_path}")
+        # Ensure agent and submodules use CPU for inference (avoid MPS/CPU mix).
+        _dreamer_agent = _dreamer_to_cpu(agent)
+        step = ckpt.get("step")
+        is_best = ckpt.get("is_best")
+        if is_best is not None:
+            variant = "best" if is_best else "latest"
+        else:
+            variant = "best" if ckpt_path.name == "best.pt" else "latest"
+        _dreamer_model_info["variant"] = variant
+        _dreamer_model_info["step"] = step
+        print(f"Loaded R2-Dreamer model from {ckpt_path} ({variant}, step={step})")
         return _dreamer_agent
     except Exception as e:
         print(f"Failed to load Dreamer model: {e}")
@@ -212,6 +235,8 @@ def dreamer_predict(agent, obs: np.ndarray, session_id: str) -> np.ndarray:
     import torch
     from tensordict import TensorDict
 
+    # Inference always on CPU to avoid MPS/CPU device mismatch on Apple Silicon.
+    device = torch.device("cpu")
     obs = np.asarray(obs)
     is_first = session_id not in _dreamer_states
     if is_first:
@@ -221,11 +246,11 @@ def dreamer_predict(agent, obs: np.ndarray, session_id: str) -> np.ndarray:
     state = _dreamer_states[session_id]
 
     obs_dict = {
-        "state": torch.as_tensor(obs, dtype=torch.float32).unsqueeze(0),
-        "is_first": torch.tensor([[is_first]], dtype=torch.bool),
-        "is_last": torch.tensor([[False]], dtype=torch.bool),
-        "is_terminal": torch.tensor([[False]], dtype=torch.bool),
-        "reward": torch.zeros(1, 1),
+        "state": torch.as_tensor(obs, dtype=torch.float32, device=device).unsqueeze(0),
+        "is_first": torch.tensor([[is_first]], dtype=torch.bool, device=device),
+        "is_last": torch.tensor([[False]], dtype=torch.bool, device=device),
+        "is_terminal": torch.tensor([[False]], dtype=torch.bool, device=device),
+        "reward": torch.zeros(1, 1, device=device),
     }
     td = TensorDict(obs_dict, batch_size=(1,))
 
@@ -533,6 +558,9 @@ async def game_websocket(websocket: WebSocket, session_id: str):
                         ).model_dump()
                         resp["physics"] = phys_snap
                         resp["ai_model"] = ai_model
+                        if ai_model == "R2-Dreamer" and _dreamer_model_info:
+                            resp["ai_model_variant"] = _dreamer_model_info.get("variant")
+                            resp["ai_model_step"] = _dreamer_model_info.get("step")
                         await websocket.send_json(resp)
 
                     elif state_data.mode == "manual":
@@ -745,15 +773,21 @@ async def stop_training():
 
 @app.post("/api/model/reload")
 async def reload_model():
-    global _ppo_model, _vecnorm, _dreamer_agent
+    global _ppo_model, _vecnorm, _dreamer_agent, _dreamer_model_info
     _ppo_model = None
     _vecnorm = None
     _dreamer_agent = None
     _dreamer_states.clear()
+    _dreamer_model_info.clear()
     dreamer = get_dreamer_model()
     ppo = get_ppo_model()
     if dreamer is not None:
-        return {"status": "loaded", "model": "R2-Dreamer"}
+        return {
+            "status": "loaded",
+            "model": "R2-Dreamer",
+            "ai_model_variant": _dreamer_model_info.get("variant"),
+            "ai_model_step": _dreamer_model_info.get("step"),
+        }
     if ppo is not None:
         return {"status": "loaded", "model": "PPO"}
     return {"status": "no_model_found"}
