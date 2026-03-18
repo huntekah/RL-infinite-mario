@@ -590,6 +590,12 @@ async def game_websocket(websocket: WebSocket, session_id: str):
                     seed = data.get("map_seed")
                     if phys is not None:
                         phys.reset(map_seed=seed)
+                    # Clear session state so the new life starts fresh (no stale prev_action / Dreamer RSSM).
+                    active = websockets_manager.get_session_no_lock(session_id)
+                    if active is not None:
+                        active.history.clear()
+                        active.was_dead = False
+                    dreamer_reset_state(session_id)
                     await websocket.send_json(
                         phys.snapshot() if phys else {"type": "physics"}
                     )

@@ -179,6 +179,8 @@ export class Application extends Phaser.Scene {
     // Throttle physics ticks to match backend DT (1/30 s)
     private lastPhysSendTime = 0;
     private readonly PHYS_INTERVAL_MS = 1000 / 30;
+    /** When true, we sent "reset" and must not send "state" until we get a response (ensures backend clears session/dreamer before next state). */
+    private waitingForResetAck = false;
 
     private questionBlocks: Phaser.Physics.Arcade.Sprite[] = [];
     private brickBlocks: Phaser.Physics.Arcade.Sprite[] = [];
@@ -591,6 +593,7 @@ export class Application extends Phaser.Scene {
             this.ws.onopen = () => {
                 console.log('Connected to backend via WebSocket');
                 // Tell backend about our map seed so it initialises physics
+                this.waitingForResetAck = true;
                 this.ws?.send(JSON.stringify({
                     type: 'reset',
                     map_seed: this.mapSeed,
@@ -608,6 +611,7 @@ export class Application extends Phaser.Scene {
 
             this.ws.onmessage = (event) => {
                 const data = JSON.parse(event.data);
+                if (this.waitingForResetAck) this.waitingForResetAck = false;
 
                 // Auto-mode: backend chose an action for us (6 bools: left, right, jump, sprint, crouch, fire)
                 if (data.action && this.autoMode && this.mario.active && !this.isDead) {
@@ -921,8 +925,13 @@ export class Application extends Phaser.Scene {
         this.mario.clearTint();
         if (this.gameOver) return;
 
+        // Clear AI control state so we don't reuse the last pre-death action (e.g. "run right").
+        // The next backend response will set a fresh autoAction.
+        this.autoAction = { left: false, right: false, jump: false, sprint: false, crouch: false };
+
         // Tell backend to reset physics (score/lives/timer stay on server until full reset)
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+            this.waitingForResetAck = true;
             this.ws.send(JSON.stringify({
                 type: 'reset',
                 map_seed: this.mapSeed,
@@ -979,6 +988,7 @@ export class Application extends Phaser.Scene {
 
         // Tell backend to reset physics with new seed (resets score, lives, timer)
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+            this.waitingForResetAck = true;
             this.ws.send(JSON.stringify({
                 type: 'reset',
                 map_seed: this.mapSeed,
@@ -1896,6 +1906,7 @@ export class Application extends Phaser.Scene {
 
     private sendState(): void {
         if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+        if (this.waitingForResetAck) return;
 
         const now = performance.now();
         if (now - this.lastPhysSendTime < this.PHYS_INTERVAL_MS) return;
