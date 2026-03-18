@@ -150,7 +150,11 @@ class Logger:
         scalars = list(self._scalars.items())
         if fps:
             scalars.append(("fps/fps", self._compute_fps(step)))
-        print(f"[{step}]", " / ".join(f"{k} {v:.1f}" for k, v in scalars))
+        def _fmt(k, v):
+            if k == "train/opt/lr":
+                return f"{k} {v:.2e}"  # show LR clearly (e.g. 4.00e-05 not 0.0)
+            return f"{k} {v:.1f}"
+        print(f"[{step}]", " / ".join(_fmt(k, v) for k, v in scalars))
         with (self._logdir / self._filename).open("a") as f:
             f.write(json.dumps({"step": step, **dict(scalars)}) + "\n")
         for name, value in scalars:

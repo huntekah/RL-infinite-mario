@@ -5,21 +5,35 @@ Usage:
     python run_train.py --steps 100000           # long run (saves best.pt when eval improves)
     python run_train.py --eval-every 1000        # evaluate every 1k steps, save best when improved
     python run_train.py --checkpoint-every 5000  # save latest.pt every 5k steps for resumption
-    python run_train.py --device cpu             # force CPU
+    python run_train.py --device cpu             # force CPU (stable; MPS often NaNs)
     python run_train.py --from-scratch           # discard checkpoint, start fresh
     python run_train.py --big-model              # use original 12M param model (slow)
+    # Higher FPS on CPU: --train-ratio 1024 or 2048 (fewer updates/step), or --compile
 
 Checkpoints:
     - best.pt: saved whenever eval score improves (game loads this for play when present).
     - latest.pt: saved every --checkpoint-every steps and at end (used for resuming training).
 """
 import argparse
+import os
 import pathlib
 import sys
+
+# Avoid TorchDynamo bytecode-trace flood: ensure verbose is off unless user set it.
+if "TORCHDYNAMO_VERBOSE" not in os.environ:
+    os.environ["TORCHDYNAMO_VERBOSE"] = "0"
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 
 import torch
+
+# Ensure dynamo/trace bytecode logging stays off (avoids flood of TRACE/bytecode lines).
+try:
+    import logging as _logging
+    torch._logging.set_logs(dynamo=_logging.WARNING, trace_bytecode=False)
+except Exception:
+    pass
+
 from hydra import compose, initialize_config_dir
 
 from buffer import Buffer
@@ -41,7 +55,10 @@ def parse_args():
     parser.add_argument("--envs", type=int, default=4)
     parser.add_argument("--batch-size", type=int, default=4)
     parser.add_argument("--batch-length", type=int, default=16)
-    parser.add_argument("--train-ratio", type=int, default=16)
+    parser.add_argument("--train-ratio", type=int, default=16,
+                        help="Data ratio for updates; higher (e.g. 1024, 2048) = fewer updates = higher FPS on CPU")
+    parser.add_argument("--compile", action="store_true",
+                        help="Use torch.compile on the update step (can speed up CPU after first run)")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--logdir", type=str, default=str(LOGDIR))
     parser.add_argument("--device", type=str, default="auto",
@@ -60,11 +77,12 @@ def parse_args():
 
 def detect_device(requested: str) -> str:
     if requested != "auto":
+        if requested == "mps":
+            print("Using MPS (Apple Silicon GPU). If you see train/* nan, switch to --device cpu.")
         return requested
     if torch.cuda.is_available():
         return "cuda"
-    # MPS exists but is slower than CPU for small models and can produce NaN
-    # with float16 autocast. Only use it if explicitly requested.
+    # Default to CPU for stability; use --device mps explicitly on high-VRAM Macs for speed.
     return "cpu"
 
 
@@ -81,7 +99,7 @@ def main():
             "env=mario",
             f"device={device}",
             "buffer.storage_device=cpu",
-            "model.compile=False",
+            f"model.compile={str(args.compile).lower()}",
             f"model={model_size}",
             f"batch_size={args.batch_size}",
             f"batch_length={args.batch_length}",
@@ -120,7 +138,7 @@ def main():
         "video_pred_log": False,
         "params_hist_log": False,
         "update_log_every": 500,
-        "action_repeat": 1,
+        "action_repeat": 6,  # 5 agent decisions/sec (30 env steps/sec / 6)
     })
 
     tools.set_seed_everywhere(args.seed)
@@ -130,6 +148,9 @@ def main():
     print(f"Device: {device}  Model: {model_size}")
     print(f"Steps: {args.steps:,}  Envs: {args.envs}  Batch: {args.batch_size}x{args.batch_length}")
     print(f"Eval every: {args.eval_every}  Checkpoint (latest) every: {args.checkpoint_every}")
+    print(f"Action repeat: 6 -> 5 agent decisions/sec during training (game remains 30 FPS)")
+    if str(device) == "cpu":
+        print("  (CPU: for higher FPS try --train-ratio 1024 or 2048; or --compile; or use --device mps on Apple Silicon)")
     if str(device) == "mps":
         print("  (MPS: if you see train/* nan and LR 0.0, try --device cpu for stability)")
 
@@ -162,7 +183,9 @@ def main():
                 print("  Could not restore optimizer state (architecture changed), using fresh optimizer")
         if ckpt and ckpt.get("optim_step") is not None:
             try:
-                agent._scheduler.load_state_dict({"last_epoch": ckpt["optim_step"]})
+                state = agent._scheduler.state_dict()
+                state["last_epoch"] = ckpt["optim_step"]
+                agent._scheduler.load_state_dict(state)
                 print(f"  Restored scheduler (optim_step={ckpt['optim_step']}), LR past warmup")
             except Exception as e:
                 print(f"  Could not restore scheduler: {e}")
@@ -173,7 +196,7 @@ def main():
     else:
         print("No checkpoint found, starting fresh")
 
-    def save_checkpoint(agent, path, is_best=False, step=None, optim_step=None):
+    def save_checkpoint(agent, path, is_best=False, step=None, optim_step=None, eval_score=None):
         items = {
             "agent_state_dict": agent.state_dict(),
             "optims_state_dict": tools.recursively_collect_optim_state_dict(agent),
@@ -182,7 +205,19 @@ def main():
             "is_best": is_best,
             "optim_step": optim_step,
         }
+        if eval_score is not None:
+            items["eval_score"] = float(eval_score)
         torch.save(items, path)
+
+    # When resuming, load best.pt's eval_score so we don't overwrite it with a worse first eval
+    initial_best_eval_score = None
+    best_pt = logdir / "best.pt"
+    if best_pt.exists():
+        try:
+            best_ckpt = torch.load(str(best_pt), map_location="cpu", weights_only=False)
+            initial_best_eval_score = best_ckpt.get("eval_score")
+        except Exception:
+            pass
 
     print("Starting training...")
     policy_trainer = OnlineTrainer(
@@ -192,6 +227,7 @@ def main():
         agent,
         save_checkpoint_fn=save_checkpoint,
         checkpoint_every=args.checkpoint_every,
+        initial_best_eval_score=initial_best_eval_score,
     )
 
     print("Training complete! Saving final checkpoint...")

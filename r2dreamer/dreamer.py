@@ -164,9 +164,12 @@ class Dreamer(nn.Module):
 
         self.train()
         self.clone_and_freeze()
-        if config.compile:
+        if config.compile and self.rep_loss != "r2dreamer":
             print("Compiling update function with torch.compile...")
-            self._cal_grad = torch.compile(self._cal_grad, mode="reduce-overhead")
+            # "default" avoids inductor fusion that can trigger shape-group assertion (e.g. (B*T,T,16) vs (B*T*T,16))
+            self._cal_grad = torch.compile(self._cal_grad, mode="default")
+        elif config.compile and self.rep_loss == "r2dreamer":
+            print("Skipping torch.compile for R2-Dreamer (inductor shape-group bug with (B*T,16) vs (B,T,16)).")
 
     def _update_slow_target(self):
         """Update slow-moving value target network."""
@@ -352,6 +355,23 @@ class Dreamer(nn.Module):
         replay_buffer.update(index, stoch.detach(), deter.detach())
         return metrics
 
+    @torch._dynamo.disable
+    def _barlow_loss(self, feat, embed, B, T):
+        """Barlow Twins redundancy loss. Eager-only to avoid inductor (B*T,16) vs (B,T,16) shape conflict."""
+        # (B, T, F) -> (B*T, F)
+        x1 = self.prj(feat.reshape(B * T, -1).contiguous())
+        # (B, T, E) -> (B*T, E)
+        x2 = embed.reshape(B * T, -1).contiguous().detach()
+
+        x1_norm = (x1 - x1.mean(0)) / (x1.std(0) + 1e-8)
+        x2_norm = (x2 - x2.mean(0)) / (x2.std(0) + 1e-8)
+
+        c = (torch.mm(x1_norm.T, x2_norm) / (B * T)).contiguous()
+        invariance_loss = (torch.diagonal(c) - 1.0).pow(2).sum()
+        off_diag = 1.0 - torch.eye(c.shape[0], dtype=c.dtype, device=c.device)
+        redundancy_loss = (c * off_diag).pow(2).sum()
+        return invariance_loss + self.barlow_lambd * redundancy_loss
+
     def _cal_grad(self, data, initial):
         """Compute gradients for one batch.
 
@@ -387,27 +407,15 @@ class Dreamer(nn.Module):
             }
             losses.update(recon_losses)
         elif self.rep_loss == "r2dreamer":
-            # R2-Dreamer: Barlow Twins style redundancy reduction between latent features and encoder embeddings.
-            # Flatten batch/time dims for a single cross-correlation matrix.
-            # (B, T, F) -> (B*T, F)
-            x1 = self.prj(feat[:, :].reshape(B * T, -1))
-            # (B, T, E) -> (B*T, E)
-            x2 = embed.reshape(B * T, -1).detach()  # this detach is important
-
-            x1_norm = (x1 - x1.mean(0)) / (x1.std(0) + 1e-8)
-            x2_norm = (x2 - x2.mean(0)) / (x2.std(0) + 1e-8)
-
-            c = torch.mm(x1_norm.T, x2_norm) / (B * T)
-            invariance_loss = (torch.diagonal(c) - 1.0).pow(2).sum()
-            off_diag_mask = ~torch.eye(x1.shape[-1], dtype=torch.bool, device=x1.device)
-            redundancy_loss = c[off_diag_mask].pow(2).sum()
-            losses["barlow"] = invariance_loss + self.barlow_lambd * redundancy_loss
+            # R2-Dreamer: Barlow Twins. Run outside compiled graph so inductor does not fuse
+            # (B*T, 16) with (B, T, 16) and trigger shape-group assertion.
+            losses["barlow"] = self._barlow_loss(feat, embed, B, T)
         elif self.rep_loss == "infonce":
             # Contrastive (InfoNCE) objective between projected latent features and encoder embeddings.
-            # (B, T, F) -> (B*T, F)
-            x1 = self.prj(feat[:, :].reshape(B * T, -1))
+            # (B, T, F) -> (B*T, F). .contiguous() for inductor.
+            x1 = self.prj(feat.reshape(B * T, -1).contiguous())
             # (B, T, E) -> (B*T, E)
-            x2 = embed.reshape(B * T, -1).detach()  # this detach is important
+            x2 = embed.reshape(B * T, -1).contiguous().detach()  # this detach is important
             logits = torch.matmul(x1, x2.T)
             norm_logits = logits - torch.max(logits, 1)[0][:, None]
             labels = torch.arange(norm_logits.shape[0]).long().to(self.device)
@@ -441,10 +449,10 @@ class Dreamer(nn.Module):
         metrics["rep_entropy"] = torch.mean(self.rssm.get_dist(post_logit).entropy())
 
         # === Imagination rollout for actor-critic ===
-        # (B*T, S, K), (B*T, D)
+        # (B*T, S, K), (B*T, D). .contiguous() so inductor sees one layout (avoids (B*T,T,...) vs (B*T*T,...) grouping).
         start = (
-            post_stoch.reshape(-1, *post_stoch.shape[2:]).detach(),
-            post_deter.reshape(-1, *post_deter.shape[2:]).detach(),
+            post_stoch.reshape(B * T, *post_stoch.shape[2:]).contiguous().detach(),
+            post_deter.reshape(B * T, *post_deter.shape[2:]).contiguous().detach(),
         )
         # (B, T, ...) -> (B*T, ...)
         imag_feat, imag_action = self._imagine(start, self.imag_horizon + 1)
@@ -507,7 +515,7 @@ class Dreamer(nn.Module):
             to_f32(data["reward"]),
         )
         feat = self.rssm.get_feat(post_stoch, post_deter)
-        boot = ret[:, 0].reshape(B, T, 1)
+        boot = ret[:, 0].reshape(B, T, 1).contiguous()
         value = self._frozen_value(feat).mode()
         slow_value = self._frozen_slow_value(feat).mode()
         disc = 1 - 1 / self.horizon

@@ -101,7 +101,7 @@ class OnlineTrainer:
         agent.train()
         return float(returns.mean().cpu().item())
 
-    def begin(self, agent, save_checkpoint_fn=None, checkpoint_every=0):
+    def begin(self, agent, save_checkpoint_fn=None, checkpoint_every=0, initial_best_eval_score=None):
         """Main online training loop.
 
         The loop is designed to overlap CPU environment stepping and GPU model
@@ -110,8 +110,9 @@ class OnlineTrainer:
         """
         envs = self.train_envs
         video_cache = []
-        step = self.replay_buffer.count() * self._action_repeat
+        step = self.replay_buffer.count()  # env steps (not agent steps)
         update_count = 0
+        repeat_counter = 0  # only call agent.act() when 0, then repeat action for action_repeat steps
         # (B,)
         done = torch.ones(envs.env_num, dtype=torch.bool, device=agent.device)
         returns = torch.zeros(envs.env_num, dtype=torch.float32, device=agent.device)
@@ -125,7 +126,7 @@ class OnlineTrainer:
         act = agent_state["prev_action"].clone()
         _t0 = time.time()
         _last_progress = _t0
-        best_eval_score = float("-inf")
+        best_eval_score = float(initial_best_eval_score) if initial_best_eval_score is not None else float("-inf")
         last_checkpoint_step = 0
         while step < self.steps:
             # Evaluation
@@ -134,7 +135,7 @@ class OnlineTrainer:
                 if save_checkpoint_fn is not None and eval_score is not None:
                     if eval_score > best_eval_score:
                         best_eval_score = eval_score
-                        save_checkpoint_fn(agent, self.logdir / "best.pt", is_best=True, step=step, optim_step=update_count)
+                        save_checkpoint_fn(agent, self.logdir / "best.pt", is_best=True, step=step, optim_step=update_count, eval_score=eval_score)
                         print(f"  New best eval score {eval_score:.1f} -> saved best.pt", flush=True)
             # Periodic latest checkpoint for resumption
             if (
@@ -157,7 +158,7 @@ class OnlineTrainer:
                         self.logger.scalar("episode/length", lengths[i])
                         self.logger.write(step + i)  # to show all values on tensorboard
                         returns[i] = lengths[i] = 0
-            step += int((~done).sum()) * self._action_repeat  # step is based on env side
+            step += int((~done).sum())  # step = env steps
             lengths += ~done
 
             # Step environments on CPU to avoid GPU<->CPU sync in the worker processes.
@@ -173,12 +174,14 @@ class OnlineTrainer:
             # (B,)
             done = done_cpu.to(agent.device)
 
-            # Policy inference on GPU.
-            # "agent_state" is reset by the agent based on the "is_first" flag in trans.
-            # (B, A)
-            act, agent_state = agent.act(trans.clone(), agent_state, eval=False)
+            # Policy inference: call every step for correct latent (stoch/deter) in replay;
+            # only take new action every action_repeat steps so env sees 5 decisions/sec.
+            new_act, agent_state = agent.act(trans.clone(), agent_state, eval=False)
+            if repeat_counter == 0 or done.any():
+                act = new_act
+            repeat_counter = 0 if done.any() else (repeat_counter + 1) % self._action_repeat
 
-            # Store transition.
+            # Store transition (action = the one we stepped with; stoch/deter from current obs).
             # We keep the observation and the action that produced it together.
             # Mask actions after an episode has ended.
             trans["action"] = act * ~done.unsqueeze(-1)
@@ -190,7 +193,7 @@ class OnlineTrainer:
             self.replay_buffer.add_transition(trans.detach())
             returns += trans["reward"][:, 0]
             # Update models after enough data has accumulated
-            if step // (envs.env_num * self._action_repeat) > self.batch_length + 1:
+            if step // envs.env_num > self.batch_length + 1:
                 if self._should_pretrain():
                     update_num = self.pretrain
                 else:
