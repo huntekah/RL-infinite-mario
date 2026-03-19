@@ -42,6 +42,28 @@ If you want **more exploration** (e.g. action_entropy has collapsed, agent prefe
 
 ---
 
+## Controlling training FPS (agent decision rate)
+
+The env runs at **30 FPS** (physics DT = 1/30 s). How often the agent gets to choose a new action is set by **`--action-repeat N`**: the same action is repeated for N env steps, so **agent FPS = 30 / N**.
+
+- **`--action-repeat 5`** (default) → **6 agent decisions/sec**, matching the game agent in the browser (6 FPS).
+- **`--action-repeat 6`** → 5 decisions/sec (previous default).
+- **`--action-repeat 3`** → 10 decisions/sec (more responsive, more data).
+
+Example: train at 6 FPS (match game):
+
+```bash
+python run_train.py --steps 50000 --action-repeat 5 --procedural-start --device cpu
+```
+
+Example: train at 10 FPS (faster decisions):
+
+```bash
+python run_train.py --steps 50000 --action-repeat 3 --device cpu
+```
+
+---
+
 ## CPU performance tuning
 
 Training on CPU (~1.0–1.1 FPS) is expected; these knobs help without changing the run’s outcome much:

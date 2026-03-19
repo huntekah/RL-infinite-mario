@@ -76,6 +76,8 @@ def parse_args():
                         help="Save latest.pt every N steps for resumption (default 5000)")
     parser.add_argument("--procedural-start", action="store_true",
                         help="Start each episode in procedural terrain (chunk 3) instead of World 1-1; more diverse, less 'stomp and wait'")
+    parser.add_argument("--action-repeat", type=int, default=1,
+                        help="Use same action for N env steps. Agent FPS = 30/N (default 5 -> 6 FPS, matches game agent)")
     return parser.parse_args()
 
 
@@ -109,13 +111,14 @@ def main():
             f"batch_length={args.batch_length}",
         ])
 
+    action_repeat = max(1, args.action_repeat)
     from omegaconf import OmegaConf
     env_config = OmegaConf.create({
         "task": "mario_procedural" if getattr(args, "procedural_start", False) else "mario_default",
         "steps": args.steps,
         "env_num": args.envs,
         "eval_episode_num": max(1, args.envs // 4),
-        "action_repeat": 1,
+        "action_repeat": action_repeat,
         "train_ratio": args.train_ratio,
         "time_limit": 16000,
         "seed": args.seed,
@@ -142,7 +145,7 @@ def main():
         "video_pred_log": False,
         "params_hist_log": False,
         "update_log_every": 500,
-        "action_repeat": 6,  # 5 agent decisions/sec (30 env steps/sec / 6)
+        "action_repeat": action_repeat,
     })
 
     tools.set_seed_everywhere(args.seed)
@@ -152,7 +155,8 @@ def main():
     print(f"Device: {device}  Model: {model_size}")
     print(f"Steps: {args.steps:,}  Envs: {args.envs}  Batch: {args.batch_size}x{args.batch_length}")
     print(f"Eval every: {args.eval_every}  Checkpoint (latest) every: {args.checkpoint_every}")
-    print(f"Action repeat: 6 -> 5 agent decisions/sec during training (game remains 30 FPS)")
+    agent_fps = 30 // action_repeat
+    print(f"Action repeat: {action_repeat} -> {agent_fps} agent decisions/sec (env 30 FPS)")
     if str(device) == "cpu":
         print("  (CPU: for higher FPS try --train-ratio 1024 or 2048; or --compile; or use --device mps on Apple Silicon)")
     if str(device) == "mps":
