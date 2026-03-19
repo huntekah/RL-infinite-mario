@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 from src.tilemap import TILE_KOOPA, TILE_PIRANHA, TILE_GOOMBA, TILE_BULLET_BILL, TILE_MAX_ID
-from src.physics import JUMP_STRENGTH, SHELL_SPEED
+from src.physics import JUMP_STRENGTH, SHELL_SPEED, GOOMBA_SPEED, TILE_SIZE
 from src.mario_env import MarioEnv, COMBO_SCORES
 from src.websocket_handlers import PhysicsSession
 from src.map_generator import MapGenerator
@@ -47,6 +47,37 @@ def test_goomba_walks_and_reverses():
     env._update_goombas()
     # After update, if it hit a wall, vx would be reversed
     assert g["vx"] == -initial_vx or g["vx"] == initial_vx
+
+
+def test_two_goombas_at_left_wall_move_after_bounce():
+    """Two goombas both moving into the left wall should bounce off each other and move within X frames."""
+    env = MarioEnv(seed=42)
+    obs, _ = env.reset()
+    env._goombas.clear()
+    env._koopas = []
+    env._piranhas = []
+    env._bullet_bills = []
+    # Place two goombas side by side against left wall (both vx < 0 so moving into wall)
+    wall_x = 1.5 * TILE_SIZE  # just right of column 0
+    ground_y = 9 * TILE_SIZE + TILE_SIZE / 2
+    g0 = {"x": wall_x, "y": ground_y, "vx": -GOOMBA_SPEED, "vy": 0.0, "alive": True}
+    g1 = {"x": wall_x + TILE_SIZE * 0.4, "y": ground_y, "vx": -GOOMBA_SPEED, "vy": 0.0, "alive": True}
+    env._goombas = [g0, g1]
+    env._x = 100.0  # Mario far enough so goombas aren't culled
+    env._spawned_chunk_ids.add(0)
+    x0_start = g0["x"]
+    x1_start = g1["x"]
+    num_frames = 90  # ~3 seconds at 30 fps
+    for _ in range(num_frames):
+        env.step(np.array([0, 0, 0, 0, 0], dtype=np.int64))
+    # They should have moved: at least one should no longer be stuck at the wall (rightmost moved right, or leftmost moved left)
+    assert env._goombas[0]["alive"] and env._goombas[1]["alive"]
+    x0, x1 = env._goombas[0]["x"], env._goombas[1]["x"]
+    moved_right = (x0 > x0_start + 5) or (x1 > x1_start + 5)
+    moved_left = (x0 < x0_start - 5) or (x1 < x1_start - 5)
+    assert moved_right or moved_left, (
+        f"After {num_frames} frames both goombas still stuck at wall: x0={x0:.1f} (start {x0_start}), x1={x1:.1f} (start {x1_start})"
+    )
 
 
 def test_goomba_stomped():

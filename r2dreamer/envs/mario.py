@@ -38,7 +38,12 @@ class MarioR2Dreamer(gym.Env):
     metadata = {}
 
     def __init__(self, task: str = "default", seed: int = 0):
-        reward_config = _load_reward_config()
+        reward_config = _load_reward_config() or {}
+        # Procedural: we choose start_chunk_id per reset in reset() (10% World 1-1, 90% procedural)
+        if task == "procedural":
+            self._procedural_start = True
+        else:
+            self._procedural_start = False
         self._env = MarioEnv(seed=seed, reward_config=reward_config)
         self._seed = seed
         self.reward_range = [-np.inf, np.inf]
@@ -69,7 +74,14 @@ class MarioR2Dreamer(gym.Env):
         return obs, float(reward), done, info
 
     def reset(self):
-        obs_flat, _info = self._env.reset(seed=self._seed)
+        if self._procedural_start:
+            # 60% start in World 1-1 (chunk 1 or 2), 40% in procedural (chunk 3); use seed for reproducibility
+            rng = np.random.default_rng(self._seed)
+            start_chunk_id = int(rng.choice([1, 2])) if rng.random() < 0.6 else 3
+            options = {"start_chunk_id": start_chunk_id}
+        else:
+            options = None
+        obs_flat, _info = self._env.reset(seed=self._seed, options=options)
         self._seed += 1
         obs_flat = np.asarray(obs_flat, dtype=np.float32)
         obs = {

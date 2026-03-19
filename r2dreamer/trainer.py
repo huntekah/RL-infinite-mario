@@ -101,16 +101,19 @@ class OnlineTrainer:
         agent.train()
         return float(returns.mean().cpu().item())
 
-    def begin(self, agent, save_checkpoint_fn=None, checkpoint_every=0, initial_best_eval_score=None):
+    def begin(self, agent, save_checkpoint_fn=None, checkpoint_every=0, initial_best_eval_score=None, initial_step=None):
         """Main online training loop.
 
         The loop is designed to overlap CPU environment stepping and GPU model
         execution. Environments are stepped on CPU, observations are pinned,
         then transferred to GPU with non_blocking=True.
+
+        If initial_step is set (e.g. when resuming), step count continues from there so
+        the goal (self.steps) and progress (step) are cumulative across runs.
         """
         envs = self.train_envs
         video_cache = []
-        step = self.replay_buffer.count()  # env steps (not agent steps)
+        step = int(initial_step) if initial_step is not None else self.replay_buffer.count()
         update_count = 0
         repeat_counter = 0  # only call agent.act() when 0, then repeat action for action_repeat steps
         # (B,)
@@ -127,7 +130,8 @@ class OnlineTrainer:
         _t0 = time.time()
         _last_progress = _t0
         best_eval_score = float(initial_best_eval_score) if initial_best_eval_score is not None else float("-inf")
-        last_checkpoint_step = 0
+        last_checkpoint_step = step  # when resuming, don't save latest.pt again until we've done checkpoint_every more
+        min_buffer_for_update = self.replay_buffer.batch_size * (self.batch_length + 1)
         while step < self.steps:
             # Evaluation
             if self._should_eval(step) and self.eval_episode_num > 0:
@@ -192,8 +196,11 @@ class OnlineTrainer:
                 video_cache.append(trans["image"][0])
             self.replay_buffer.add_transition(trans.detach())
             returns += trans["reward"][:, 0]
-            # Update models after enough data has accumulated
-            if step // envs.env_num > self.batch_length + 1:
+            # Update models after enough data has accumulated (when resuming, buffer is empty so wait until refilled)
+            if (
+                step // envs.env_num > self.batch_length + 1
+                and self.replay_buffer.count() >= min_buffer_for_update
+            ):
                 if self._should_pretrain():
                     update_num = self.pretrain
                 else:

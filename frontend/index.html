@@ -145,12 +145,39 @@
             border-radius: 3px;
         }
 
+        .model-panel {
+            background: #1a1a1a;
+            border-radius: 6px;
+            padding: 14px;
+            margin-top: 12px;
+        }
+        .model-panel h3 {
+            color: #ccc;
+            font-size: 13px;
+            margin-bottom: 10px;
+        }
+        .model-controls {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .model-controls label { color: #999; font-size: 12px; }
+        .model-controls select {
+            background: #2a2a2a;
+            color: #eee;
+            border: 1px solid #444;
+            padding: 6px 10px;
+            border-radius: 4px;
+            font-size: 12px;
+        }
         .training-panel {
             background: #1a1a1a;
             border-radius: 6px;
             padding: 14px;
             margin-top: 12px;
         }
+        .training-panel.legacy-ppo-training { display: none !important; }
 
         .training-panel h3 {
             color: #ccc;
@@ -366,8 +393,28 @@
         </div>
         <div class="map-status" id="map-status">Map status: loading chunks...</div>
 
-        <div class="training-panel">
-            <h3>RL Training</h3>
+        <div class="model-panel">
+            <h3>AI Model (R2-Dreamer)</h3>
+            <div class="model-controls">
+                <label>Checkpoint:</label>
+                <select id="dreamer-checkpoint" title="Best = best eval so far; Latest = most recent save">
+                    <option value="best">Best (best.pt)</option>
+                    <option value="latest">Latest (latest.pt)</option>
+                </select>
+                <button onclick="reloadModel()" id="reload-btn" style="background: linear-gradient(135deg, #2196F3, #1976D2);">
+                    Load Model
+                </button>
+            </div>
+            <div class="progress-container" id="progress-container">
+                <div class="progress-bar-bg">
+                    <div class="progress-bar-fill" id="progress-fill"></div>
+                </div>
+                <div class="progress-stats" id="progress-stats"></div>
+            </div>
+        </div>
+
+        <div class="training-panel legacy-ppo-training" id="legacy-training-panel" style="display: none;" aria-hidden="true">
+            <h3>RL Training (PPO – legacy)</h3>
             <div class="slider-row">
                 <label>Marios</label>
                 <input type="range" id="slider-envs" min="1" max="64" value="16"
@@ -398,15 +445,6 @@ Action distribution: {}</div>
                 <button onclick="stopTraining()" id="stop-btn" style="background: linear-gradient(135deg, #f44336, #d32f2f); display:none;">
                     Stop
                 </button>
-                <button onclick="reloadModel()" id="reload-btn" style="background: linear-gradient(135deg, #2196F3, #1976D2);">
-                    Load Model
-                </button>
-            </div>
-            <div class="progress-container" id="progress-container">
-                <div class="progress-bar-bg">
-                    <div class="progress-bar-fill" id="progress-fill"></div>
-                </div>
-                <div class="progress-stats" id="progress-stats"></div>
             </div>
         </div>
 
@@ -622,8 +660,14 @@ Action distribution: {}</div>
             const stats = document.getElementById('progress-stats');
             const container = document.getElementById('progress-container');
             container.style.display = 'block';
+            const checkpoint = document.getElementById('dreamer-checkpoint');
+            const dreamerCheckpoint = checkpoint ? checkpoint.value : 'best';
             try {
-                const res = await backendFetch('/api/model/reload', {method: 'POST'});
+                const res = await backendFetch('/api/model/reload', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ dreamer_checkpoint: dreamerCheckpoint })
+                });
                 const data = await res.json();
                 if (data.status === 'loaded') {
                     stats.textContent = `${data.model || 'Model'} loaded! Enable Auto Mode to watch the AI play.`;

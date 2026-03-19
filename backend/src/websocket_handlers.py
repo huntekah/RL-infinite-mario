@@ -437,7 +437,7 @@ class RewardCalculator:
 
         # Death penalty
         if is_dead and not was_dead:
-            reward -= 80.0
+            reward -= 20.0  # Match mario_env.DEATH_PENALTY (keep in sync for live play vs training)
             if session is not None:
                 session.deaths += 1
         if session is not None:

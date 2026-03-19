@@ -20,6 +20,7 @@ from .tilemap import (
     TILE_HIDDEN_BLOCK, TILE_HIDDEN_COIN, TILE_BRICK_COIN, TILE_BRICK_1UP,
     TILE_FLAGPOLE, TILE_MAX_ID, TILES_PER_CHUNK,
 )
+from .entity_bounce import bounce_entity_pairs as _bounce_entity_pairs
 from .physics import (
     TILE_SIZE, MAP_HEIGHT, GRAVITY, WALK_MAX_SPEED, JUMP_STRENGTH,
     JUMP_HOLD_FORCE, JUMP_HOLD_WINDOW, GOOMBA_SPEED, SHELL_SPEED, DT,
@@ -58,11 +59,11 @@ FIRE_COOLDOWN_SEC = 0.18
 FIRE_HIT_ZONE_TILES = (1, 3)  # min and max tiles ahead for instant hit
 
 MAX_EPISODE_STEPS = 8000
-COIN_REWARD = 4.0
-DEATH_PENALTY = -80.0
-DAMAGE_PENALTY = -10.0  # Downgrade (fire→super or super→small) without death
-VELOCITY_REWARD_SCALE = 0.04
-NEW_TERRITORY_BONUS = 0.01
+COIN_REWARD = 8.0
+DEATH_PENALTY = -20.0  # Lower than -80 to encourage exploration (coins/stomps/blocks matter more relative to death)
+DAMAGE_PENALTY = -2.0  # Downgrade (fire→super or super→small) without death
+VELOCITY_REWARD_SCALE = 0.08
+NEW_TERRITORY_BONUS = 0.02
 TIME_PENALTY = -0.01
 STAGNATION_PENALTY_SCALE = 0.0001
 NO_PROGRESS_LIMIT = 600
@@ -77,6 +78,8 @@ PIRANHA_HIDDEN_DURATION = 2.0
 PIRANHA_PROXIMITY_TILES = 1  # Don't emerge if Mario within this many tiles of pipe center
 BULLET_BILL_SPEED = 120.0
 
+BLOCK_HIT_REWARD = 2.0  # Direct reward for hitting ? blocks / breaking bricks (encourages exploration)
+
 DEFAULT_REWARD_CONFIG: dict[str, float] = {
     "velocity_reward_scale": VELOCITY_REWARD_SCALE,
     "new_territory_bonus": NEW_TERRITORY_BONUS,
@@ -86,6 +89,9 @@ DEFAULT_REWARD_CONFIG: dict[str, float] = {
     "coin_reward": COIN_REWARD,
     "death_penalty": DEATH_PENALTY,
     "max_episode_steps": MAX_EPISODE_STEPS,
+    "block_hit_reward": BLOCK_HIT_REWARD,
+    # Start in procedural terrain: 0 = normal (World 1-1 chunks 0–2 then procedural), 3 = start at chunk 3 (diverse from step 0)
+    "start_chunk_id": 0.0,
 }
 
 
@@ -147,6 +153,7 @@ class MarioEnv(gym.Env):
         self._flagpole_triggered = False
         self._flagpole_score_this_step: Optional[int] = None
         self._prev_action = mx.zeros((NUM_ACTION_FACTORS,), dtype=mx.int64)
+        self._block_hits_this_step = 0  # Count of block hits this step (for block_hit_reward)
 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
@@ -195,8 +202,17 @@ class MarioEnv(gym.Env):
         self._steps_since_progress = 0
         self._prev_action = mx.zeros((NUM_ACTION_FACTORS,), dtype=mx.int64)
 
-        if options and "difficulty" in options:
-            self.set_difficulty(float(options["difficulty"]))
+        opts = options or {}
+        if opts.get("difficulty") is not None:
+            self.set_difficulty(float(opts["difficulty"]))
+        # Optional: start in procedural chunk so every episode is diverse (no fixed 1-1 start)
+        start_chunk_id = int(opts.get("start_chunk_id", self._rc.get("start_chunk_id", 0)))
+        if start_chunk_id > 0:
+            start_x = start_chunk_id * TILES_PER_CHUNK * TILE_SIZE
+            self._x = float(start_x)
+            self._max_x = self._x
+            ground_row = self._get_ground_at_col(int(self._x // TILE_SIZE))
+            self._y = (ground_row - 1) * TILE_SIZE + TILE_SIZE / 2
         return self._get_obs(), {}
 
     def set_difficulty(self, difficulty: float):
@@ -209,6 +225,7 @@ class MarioEnv(gym.Env):
         prev_coins = self._coins_collected
 
         self._elapsed_time += DT
+        self._block_hits_this_step = 0
 
         # --- Movement via shared physics ---
         phys_state = PhysicsState(
@@ -313,6 +330,8 @@ class MarioEnv(gym.Env):
         reward -= rc["stagnation_penalty_scale"] * self._steps_since_progress
         reward += rc["time_penalty"]
         reward += fire_kill_reward
+        # Direct reward for hitting ? blocks / breaking bricks (so agent learns to explore blocks, not just stomp and wait)
+        reward += self._block_hits_this_step * rc.get("block_hit_reward", 0.0)
 
         # --- Flagpole (World 1-1): one-time bonus when Mario's x crosses flagpole column ---
         tile_col = int(self._x // TILE_SIZE)
@@ -763,6 +782,14 @@ class MarioEnv(gym.Env):
             g["x"] = nx
             g["y"] = ny
             kept.append(g)
+        # Bounce goombas off each other and off walking koopas so they don't get stuck at walls
+        _bounce_entity_pairs(
+            kept,
+            [k for k in self._koopas if not k.get("removed") and k.get("state") == "walk"],
+            TILE_SIZE * 0.7,
+            TILE_SIZE * 0.5,
+            GOOMBA_SPEED,
+        )
         self._goombas = kept
 
     def _update_koopas(self):
@@ -923,6 +950,7 @@ class MarioEnv(gym.Env):
         self._powerups = alive
 
     def _on_block_hit(self, row: int, col: int, form: str):
+        self._block_hits_this_step += 1
         tile = self._get_tile(row, col)
 
         # Multi-coin hidden block (was TILE_HIDDEN_COIN, now overridden to QUESTION_USED)

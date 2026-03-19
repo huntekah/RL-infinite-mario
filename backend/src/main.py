@@ -9,7 +9,7 @@ from typing import Any, Optional, List
 
 import mlx.core as mx
 import numpy as np
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Body
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import uvicorn
@@ -46,7 +46,10 @@ DREAMER_BEST = DREAMER_LOGDIR / "best.pt"
 
 
 def _dreamer_checkpoint_path() -> Path:
-    """Prefer best.pt (best eval so far) for play; fall back to latest.pt."""
+    """Return path for chosen checkpoint (best or latest). Fall back if chosen file missing."""
+    choice = (_dreamer_checkpoint_choice or "best").lower()
+    if choice == "latest" and DREAMER_CHECKPOINT.exists():
+        return DREAMER_CHECKPOINT
     if DREAMER_BEST.exists():
         return DREAMER_BEST
     return DREAMER_CHECKPOINT
@@ -56,6 +59,7 @@ _vecnorm = None
 _dreamer_agent = None
 _dreamer_states: dict[str, Any] = {}
 _dreamer_model_info: dict[str, Any] = {}  # variant ("best"|"latest"), step (int)
+_dreamer_checkpoint_choice: str = "best"  # "best" | "latest"; frontend can switch
 _training_process: Optional[subprocess.Popen] = None
 
 _demo_states: list = []
@@ -777,9 +781,15 @@ async def stop_training():
     return {"status": "not_running"}
 
 
+class ReloadModelRequest(BaseModel):
+    dreamer_checkpoint: Optional[str] = None  # "best" | "latest"
+
+
 @app.post("/api/model/reload")
-async def reload_model():
-    global _ppo_model, _vecnorm, _dreamer_agent, _dreamer_model_info
+async def reload_model(body: Optional[ReloadModelRequest] = Body(None)):
+    global _ppo_model, _vecnorm, _dreamer_agent, _dreamer_model_info, _dreamer_checkpoint_choice
+    if body and body.dreamer_checkpoint and body.dreamer_checkpoint.lower() in ("best", "latest"):
+        _dreamer_checkpoint_choice = body.dreamer_checkpoint.lower()
     _ppo_model = None
     _vecnorm = None
     _dreamer_agent = None

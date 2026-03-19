@@ -1,5 +1,7 @@
 """R2-Dreamer training for Mario.
 
+See TRAINING_NOTES.md for interpreting entropy/loss and CPU tuning.
+
 Usage:
     python run_train.py                          # auto-detects device, resumes latest.pt
     python run_train.py --steps 100000           # long run (saves best.pt when eval improves)
@@ -72,6 +74,8 @@ def parse_args():
                         help="Run evaluation every N steps (default 1000)")
     parser.add_argument("--checkpoint-every", type=int, default=5000,
                         help="Save latest.pt every N steps for resumption (default 5000)")
+    parser.add_argument("--procedural-start", action="store_true",
+                        help="Start each episode in procedural terrain (chunk 3) instead of World 1-1; more diverse, less 'stomp and wait'")
     return parser.parse_args()
 
 
@@ -107,7 +111,7 @@ def main():
 
     from omegaconf import OmegaConf
     env_config = OmegaConf.create({
-        "task": "mario_default",
+        "task": "mario_procedural" if getattr(args, "procedural_start", False) else "mario_default",
         "steps": args.steps,
         "env_num": args.envs,
         "eval_episode_num": max(1, args.envs // 4),
@@ -166,6 +170,7 @@ def main():
     agent = Dreamer(model_cfg.model, obs_space, act_space).to(device)
 
     ckpt_path = logdir / "latest.pt"
+    resumed_step = None
     if ckpt_path.exists() and not args.from_scratch:
         print(f"Resuming from checkpoint: {ckpt_path}")
         ckpt = torch.load(str(ckpt_path), map_location=device, weights_only=False)
@@ -191,6 +196,9 @@ def main():
                 print(f"  Could not restore scheduler: {e}")
         if ckpt:
             print("  Agent weights loaded, continuing training")
+            if ckpt.get("step") is not None:
+                resumed_step = int(ckpt["step"])
+                print(f"  Resuming from step {resumed_step:,} (goal: {args.steps:,})")
     elif args.from_scratch:
         print("Starting from scratch (--from-scratch flag set)")
     else:
@@ -228,6 +236,7 @@ def main():
         save_checkpoint_fn=save_checkpoint,
         checkpoint_every=args.checkpoint_every,
         initial_best_eval_score=initial_best_eval_score,
+        initial_step=resumed_step,
     )
 
     print("Training complete! Saving final checkpoint...")

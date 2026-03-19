@@ -10,3 +10,12 @@ depth: 16
 units: 128
 act: 'SiLU'
 norm: True
+
+# Higher exploration to avoid local optima (e.g. "always go left" or "stand still").
+act_entropy: 1e-3
+actor:
+  dist:
+    disc:
+      unimix_ratio: 0.03
+    multi_disc:
+      unimix_ratio: 0.03
