@@ -1642,21 +1642,42 @@ export class Application extends Phaser.Scene {
         const aWalking = (aType === TILE_GOOMBA || (aType === TILE_KOOPA && aState === 'walk'));
         const bWalking = (bType === TILE_GOOMBA || (bType === TILE_KOOPA && bState === 'walk'));
         if (aWalking && bWalking) {
-            const aBody = a.body as Phaser.Physics.Arcade.Body;
-            const bBody = b.body as Phaser.Physics.Arcade.Body;
-            if (a.x <= b.x) {
-                aBody.velocity.x = -GOOMBA_SPEED;
-                bBody.velocity.x = GOOMBA_SPEED;
+            // Head-on: left moves right, right moves left → reverse both
+            // unless one is against a wall → pause the blocked one, push the other away
+            const left = a.x <= b.x ? a : b;
+            const right = a.x <= b.x ? b : a;
+            const leftBody = left.body as Phaser.Physics.Arcade.Body;
+            const rightBody = right.body as Phaser.Physics.Arcade.Body;
+            const leftBlockedLeft = leftBody.blocked.left;
+            const rightBlockedRight = rightBody.blocked.right;
+
+            if (leftBody.velocity.x > 0 && rightBody.velocity.x < 0) {
+                // Head-on
+                if (leftBlockedLeft) {
+                    leftBody.velocity.x = 0;
+                    rightBody.velocity.x = GOOMBA_SPEED;
+                } else if (rightBlockedRight) {
+                    leftBody.velocity.x = -GOOMBA_SPEED;
+                    rightBody.velocity.x = 0;
+                } else {
+                    leftBody.velocity.x = -GOOMBA_SPEED;
+                    rightBody.velocity.x = GOOMBA_SPEED;
+                }
             } else {
-                aBody.velocity.x = GOOMBA_SPEED;
-                bBody.velocity.x = -GOOMBA_SPEED;
+                // Same direction / stuck: push apart, respecting walls
+                if (leftBlockedLeft) {
+                    leftBody.velocity.x = 0;
+                    rightBody.velocity.x = GOOMBA_SPEED;
+                } else if (rightBlockedRight) {
+                    leftBody.velocity.x = -GOOMBA_SPEED;
+                    rightBody.velocity.x = 0;
+                } else {
+                    leftBody.velocity.x = -GOOMBA_SPEED;
+                    rightBody.velocity.x = GOOMBA_SPEED;
+                }
             }
-            a.flipX = aBody.velocity.x > 0;
-            b.flipX = bBody.velocity.x > 0;
-        }
-        if (aType === TILE_GOOMBA && bType === TILE_GOOMBA) {
-            a.setVelocityX(-Math.sign(a.body!.velocity.x || -1) * GOOMBA_SPEED);
-            b.setVelocityX(-Math.sign(b.body!.velocity.x || 1) * GOOMBA_SPEED);
+            left.flipX = leftBody.velocity.x > 0;
+            right.flipX = rightBody.velocity.x > 0;
         }
     }
 

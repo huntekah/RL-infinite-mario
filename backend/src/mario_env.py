@@ -760,6 +760,22 @@ class MarioEnv(gym.Env):
         gap_depth = max(0, ground - 10)
         return float(mx.clip(mx.array(gap_depth / 4.0), 0.0, 1.0).item())
 
+    def _enemy_half_w(self) -> float:
+        return TILE_SIZE * 0.33
+
+    def _entity_blocked_left(self, ent: dict) -> bool:
+        """Solid tile immediately left of this enemy hitbox (used for bounce logic)."""
+        row = int(ent["y"] // TILE_SIZE)
+        half = self._enemy_half_w()
+        lc = int((ent["x"] - half) // TILE_SIZE)
+        return self._is_solid(row, lc - 1)
+
+    def _entity_blocked_right(self, ent: dict) -> bool:
+        row = int(ent["y"] // TILE_SIZE)
+        half = self._enemy_half_w()
+        rc = int((ent["x"] + half) // TILE_SIZE)
+        return self._is_solid(row, rc + 1)
+
     def _update_goombas(self):
         cull_dist = TILES_PER_CHUNK * TILE_SIZE * 4
         kept: list[dict] = []
@@ -789,6 +805,8 @@ class MarioEnv(gym.Env):
             TILE_SIZE * 0.7,
             TILE_SIZE * 0.5,
             GOOMBA_SPEED,
+            blocked_left=self._entity_blocked_left,
+            blocked_right=self._entity_blocked_right,
         )
         self._goombas = kept
 

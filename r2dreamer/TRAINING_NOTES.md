@@ -4,8 +4,8 @@
 
 **Stand still / stomp and wait:** If the agent quickly learns to stomp goombas and then stand still to avoid death, and never explores blocks/coins:
 
-1. **Reward balance** – Death (-80) dominates. The backend now gives a **block-hit reward** (+2 per ? block or brick) so “jump and hit blocks” has a direct signal. Coins still give +4, stomps +5.
-2. **Same world every time** – Chunks 0–2 are always World 1-1, so the agent overfits that start. Use **`--procedural-start`** so episodes are mostly in procedural terrain: **90%** of resets start in chunk 3 (randomized), **10%** start in World 1-1 (chunk 1 or 2) so the agent still sees 1-1 sometimes.
+1. **Reward balance** – Tune **`death_penalty`** in env / `best_tuned_config.json` (often **-20** now, not -80). A **block-hit reward** (+2 per ? block or brick) encourages “jump and hit blocks.” Coins / stomps have their own shaped rewards.
+2. **Same world every time** – Without procedural starts, the agent can overfit early chunks. Use **`--procedural-start`**: each episode picks **60%** World 1-1 (chunk 1 or 2) and **40%** procedural (chunk 3).
 3. **Exploration** – The Mario model config (`configs/model/size_mario.yaml`) already uses higher `act_entropy` (1e-3) and `unimix_ratio` (0.03) to reduce local optima. If the agent still collapses (e.g. **prefers going left** or scores stay low), try training from scratch with these settings or bump `act_entropy` to 1.5e-3.
 
 **Suggested next run (diverse + block reward):**
@@ -61,6 +61,79 @@ Example: train at 10 FPS (faster decisions):
 ```bash
 python run_train.py --steps 50000 --action-repeat 3 --device cpu
 ```
+
+---
+
+## Trainer config reference (`OnlineTrainer`)
+
+`run_train.py` builds a **`trainer_config`** dict passed to `OnlineTrainer`. It overlaps with **`env_config`** (same `steps`, `train_ratio`, `action_repeat`, and eval parallelism) and **`buf_config`** (same `batch_size` / `batch_length` for sampling).
+
+| Field | Source | Meaning |
+|--------|--------|---------|
+| **`steps`** | `--steps` | Stop when the **global env-step counter** reaches this (sum of steps across parallel train envs). |
+| **`pretrain`** | Hardcoded `0` | If &gt; 0, run that many `agent.update()` calls once when the buffer first becomes ready. |
+| **`eval_every`** | `--eval-every` | Run **eval rollouts** (greedy policy) every this many **global steps**. |
+| **`eval_episode_num`** | `max(1, envs // 4)` | Parallel **eval** environments (same idea as `env_config.eval_episode_num`). |
+| **`batch_size`** | `--batch-size` | Number of **time-series slices** sampled from replay per update. |
+| **`batch_length`** | `--batch-length` | **Timesteps per slice** (plus one context step inside the buffer). |
+| **`train_ratio`** | `--train-ratio` | Fewer **gradient updates per env progress** when higher. Used with batch dims and `action_repeat` to schedule updates (see `trainer.py`). |
+| **`video_pred_log`** | `False` | Extra world-model video logs (Mario is state-only; usually off). |
+| **`params_hist_log`** | `False` | TensorBoard parameter histograms (heavy). |
+| **`update_log_every`** | `500` | How often training scalars are written when logging runs. |
+| **`action_repeat`** | `--action-repeat` | Repeat the same action for this many **env** steps before a new policy sample (training). |
+
+**CLI → trainer (Mario):**
+
+| CLI | Trainer field |
+|-----|----------------|
+| `--steps` | `steps` |
+| `--envs` | Sets train env count; also drives `eval_episode_num` via `max(1, envs // 4)` |
+| `--batch-size` | `batch_size` |
+| `--batch-length` | `batch_length` |
+| `--train-ratio` | `train_ratio` |
+| `--eval-every` | `eval_every` |
+| `--action-repeat` | `action_repeat` |
+
+---
+
+## Variance, stability, and what `batch_length` is *not*
+
+### Lower variance updates (your intuition, refined)
+
+- **Larger `batch_size` and `batch_length`** → each update averages **more transitions** (and longer temporal context for the RSSM) → **usually lower-variance gradients** (all else equal). Cost: **more compute and memory** per update.
+- **Lower `train_ratio`** → **more** `agent.update()` calls per unit of env data → can **stabilize** learning but **slows** wall-clock (more GPU/CPU per env step). **Higher `train_ratio`** is the opposite (faster stepping, noisier / less frequent updates).
+
+So yes: **reducing train_ratio** and **increasing batch size / length** generally push toward **more “predictable” updates** in the sense of **lower gradient noise**, but it’s not magic—Dreamer can still plateau, and huge batches can underfit or interact badly with LR/warmup.
+
+### `batch_length` vs “same part of the map”
+
+**`batch_length` is not where Mario “replays the same map chunk.”** It is only how **long each sampled trajectory segment** is when you train the world model / policy from the replay buffer. **What levels Mario sees** is controlled by **episode resets**, **`--procedural-start`**, map generation, and **`time_limit`**—not by batch length.
+
+If Mario looks stuck with “some movement” at 400k steps, causes are more often **reward / exploration / eval noise / local optimum** than batch length being short. Short **`batch_length`** can slightly hurt **temporal credit assignment** for the dynamics model (less future context per sample), but it does **not** mean the env keeps respawning you in the same tile.
+
+### Expectations vs “pro Mario”
+
+World models + pixels/state-only Mario from scratch often reach **ok** policies before **human-level** play. **Heuristic / scripted** bots can beat early RL here; that’s normal. Improving shaped rewards, diversity, and eval stability usually helps more than dreams of a single silver bullet.
+
+---
+
+## Continuing after 400k steps with a different setup (keep progress)
+
+- **`latest.pt`** holds **current weights**, optimizer state (if saved), and **`step`** so the run can **resume** without `--from-scratch`.
+- **`best.pt`** is only **“best eval return so far”**; if it’s stuck at 30k steps, that means **mean eval return hasn’t beaten that checkpoint**—it does **not** mean `latest.pt` is useless. Try **loading `latest.pt` in the game**; sometimes it behaves better than `best.pt`.
+- **You can change hyperparameters on resume:** e.g. `--batch-size`, `--batch-length`, `--train-ratio`, `--action-repeat`, `--eval-every`, `--envs`—just keep the **same `--logdir`** and **omit `--from-scratch`**. The script reloads **`latest.pt`**; step count continues from the checkpoint (raise `--steps` above current step to keep going).
+- **Caveat:** The **replay buffer is not saved**—after restart it refills from empty. Resumed runs **wait** until the buffer has enough samples before updating (see `trainer.py`). Weights are still the 400k-step weights.
+- **`initial_best_eval_score`** is loaded from **`best.pt`** so the first eval doesn’t “wipe” the best record with a worse number; new `best.pt` only writes on **strict improvement** over that threshold.
+- If you **change model architecture** (e.g. `--big-model`), the checkpoint may **fail to load**; then you’d need a fresh run or compatible checkpoints only.
+
+**Example:** resume with stabler updates (same logdir, extend goal, no scratch):
+
+```bash
+python run_train.py --steps 600000 --batch-size 16 --batch-length 32 --train-ratio 512 \
+  --eval-every 2000 --checkpoint-every 5000 --envs 8 --procedural-start --device cpu
+```
+
+(Tune numbers to your CPU/GPU budget; lower `train_ratio` = more updates per env data.)
 
 ---
 
